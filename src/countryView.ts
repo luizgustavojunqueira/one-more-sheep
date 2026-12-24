@@ -406,6 +406,7 @@ export class CountryView implements View<Country> {
     }
     const until = moved ? this.queue.length : Math.min(this.queue.length, this.drawn + Math.ceil(this.queue.length / 8))
     this.ctx = next.getContext('2d')!
+    this.ctx.imageSmoothingEnabled = false
     while (this.drawn < until) this.queue[this.drawn++].draw()
     this.ctx = live
     this.stood = key
