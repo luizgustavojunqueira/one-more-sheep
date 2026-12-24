@@ -29,6 +29,8 @@ npm run dev
 
 ## How it is made
 
+Made with AI: the code, art, music and text were written by Claude, Anthropic's model, working with me. The idea, the decisions and the playtesting are mine.
+
 TypeScript and a canvas, with no framework or game engine. The sprites are drawn and the music is played by code, so the game has no image or sound files.
 
 In `src`, the rules of each act (`farm.ts`) are kept apart from how it is drawn (`farmView.ts`). That is what lets `sim` play the game without a browser. Text is written in English in the code and translated in `pt.ts`.
