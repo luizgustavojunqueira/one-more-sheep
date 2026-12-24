@@ -47,7 +47,7 @@ let away = 0 // wool earned while the page was closed
 function stored<T>(key: string, base: T): T {
   try { return { ...base, ...JSON.parse(localStorage.getItem(key) ?? '{}') } } catch { return base }
 }
-const config = stored(KEY + '-settings', { lang: (navigator.language.startsWith('pt') ? 'pt' : 'en') as Lang, digits: 'short' as Digits, motion: 'full', volume: 60, tune: 50 })
+const config = stored(KEY + '-settings', { lang: (navigator.language.startsWith('pt') ? 'pt' : 'en') as Lang, digits: 'short' as Digits, motion: 'full', volume: 60, tune: 50, warned: false })
 const life: Life = stored(KEY + '-life', newLife())
 let game: Game = read() ?? wakeUp(1)
 
@@ -897,4 +897,8 @@ start(game)
 if (game.ending === 'jump') finished()
 else if (game.ending === 'falling') ending()
 else if (away >= 1) say(t('{n} wool while you were away', { n: fmt(away) }))
+else if (!config.warned && innerWidth <= 900 && matchMedia('(pointer: coarse)').matches) {
+  config.warned = true; configure()
+  say('Made for a computer. It works on a phone, but it is a tight fit.')
+}
 requestAnimationFrame(frame)

@@ -7,7 +7,8 @@ An incremental game about counting sheep. You shear a few by hand, run out of gr
 ![The farm, with sheep grazing in a fenced field](docs/farm.png)
 
 - It has an ending. Getting there takes a few hours.
-- Works with a mouse or on a phone, in English and Portuguese.
+- Made for a computer. It opens on a phone, but it is a tight fit.
+- In English and Portuguese.
 - Saves in your browser. You can copy the save from the settings to move it elsewhere.
 
 ## Running it
