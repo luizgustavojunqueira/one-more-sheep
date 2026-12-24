@@ -2,7 +2,8 @@
 * { box-sizing: border-box; margin: 0; }
 [hidden] { display: none !important; }
 html, body { height: 100%; }
-body { font: 24px/1 'Jersey 15', sans-serif; color: var(--fleece); background: var(--ink); overflow: hidden; }
+body { font: 24px/1 'Jersey 15', sans-serif; font-variant-numeric: tabular-nums; color: var(--fleece); background: var(--ink); overflow: hidden; user-select: none; -webkit-user-select: none; caret-color: transparent; }
+textarea { user-select: text; -webkit-user-select: text; caret-color: auto; }
 b { font-weight: 400; }
 button { font: inherit; color: inherit; border: 0; background: none; padding: 0; cursor: pointer; }
 :focus-visible { outline: 3px solid var(--tag); outline-offset: 0; }
@@ -76,12 +77,10 @@ body.still #signs canvas { animation: none; }
 #way p { position: absolute; left: 0; bottom: 6px; display: flex; align-items: center; gap: 6px; pointer-events: none; text-shadow: 3px 0 #2a2536, -3px 0 #2a2536, 0 3px #2a2536, 0 -3px #2a2536; }
 #way p.back { flex-direction: row-reverse; }
 
-#bar, #way { user-select: none; -webkit-user-select: none; }
 #bar { position: relative; display: flex; align-items: center; gap: 36px; padding: 0 24px; height: 96px; }
 #stats { display: flex; gap: 30px; font-size: 36px; }
-#stats p { position: relative; display: flex; align-items: center; gap: 9px; white-space: nowrap; height: 72px; }
+#stats p { min-width: calc(48px + var(--w, 5) * 1ch); position: relative; display: flex; align-items: center; gap: 9px; white-space: nowrap; height: 72px; }
 #stats small { position: absolute; left: 45px; bottom: 0; font-size: 21px; color: var(--dim); }
-#stats #woolStat { min-width: 126px; }
 #stats span { color: var(--dim); margin-left: -6px; }
 #shop { flex: 1; min-width: 0; display: flex; justify-content: safe center; align-self: stretch; overflow-x: auto; scrollbar-width: none; }
 #shop.more { mask-image: linear-gradient(to left, transparent, #000 60px); }
@@ -143,8 +142,7 @@ body.falling #bar, body.falling #line { transform: translateY(-50vh) rotate(25de
 @media (max-width: 900px) {
   #bar { flex-wrap: wrap; height: auto; gap: 0; padding: 9px 12px; }
   #stats { flex: 1; min-width: 0; justify-content: space-between; gap: 9px; font-size: 24px; }
-  #stats #woolStat { min-width: 0; }
-  #stats p { gap: 6px; height: 60px; }
+  #stats p { flex: var(--w, 5) 0 0; min-width: max-content; gap: 6px; height: 60px; }
   #stats small { left: 42px; font-size: 18px; }
   #corner { margin-left: 6px; }
   #corner button { padding: 9px 4px; }

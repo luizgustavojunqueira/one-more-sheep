@@ -464,6 +464,13 @@ function paint() {
   put('woolStat', 1, rate(income.crew + income.hand))
   put('sheepStat', 0, brief(a.sheep(s)))
   put('sheepStat', 1, `/${brief(a.room(s))}`)
+  // Each counter keeps room for the longest number it may show, so that nothing beside it moves.
+  const crowd = a.room(s), most = brief(crowd)
+  slot('woolStat', longest(peaks[0] = Math.max(peaks[0], Math.abs(s.wool))))
+  // A phone has no room for the capacity next to the cheese or in space, and shortens the longest numbers.
+  const tight = innerWidth <= 900 && (game.stage === 'space' || a.cheeseRate(s) !== null)
+  slot('sheepStat', tight ? longest(crowd) : (crowd < 1e6 ? wide(most.replace(/\d/g, '0')) : longest(crowd)) + wide(`/${most}`))
+  slot('cheeseStat', longest(peaks[1] = Math.max(peaks[1], a.cheese(s))))
   put('sheepStat', 2, game.stage === 'undo' ? '' : rate(a.lambs(s)))
   Object.assign(music, { round: game.round, done: a.progress(s), plain: game.stage === 'undo' && (s as Undo).layer > 2 })
   const made = a.cheeseRate(s)
@@ -483,7 +490,16 @@ function paint() {
   tiles.get('probe')?.classList.toggle('aimed', view().aiming === 'probe')
 }
 
+let peaks = [0, 0]
+/** How many digits wide a text is. */
+const wide = (text: string) => [...text].reduce((n, c) => n + (c === ',' || c === '.' || c === 'i' ? 0.46 : c === 'M' ? 1.55 : /\d/.test(c) ? 1 : 1.1), 0)
+const longest = (peak: number) => (peak < 1e4 ? 5 : innerWidth <= 900 ? 5.5 : 6.6)
+function slot(id: string, digits: number) {
+  const el = $(id), w = digits.toFixed(1)
+  if (el.style.getPropertyValue('--w') !== w) el.style.setProperty('--w', w)
+}
 function start(next: Game) {
+  peaks = [0, 0]
   if (game.stage === 'undo') lastView.close()
   game = settle(next)
   mood.plain = mood.stare = false; moult()
