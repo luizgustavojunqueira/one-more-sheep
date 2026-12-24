@@ -1,0 +1,19 @@
+{
+  "name": "one-more-sheep",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc && vite build",
+    "preview": "vite preview",
+    "sim": "node sim/run.ts",
+    "words": "node sim/words.ts",
+    "stuck": "node sim/stuck.ts"
+  },
+  "devDependencies": {
+    "@fontsource/jersey-15": "^5.3.1",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.5"
+  }
+}

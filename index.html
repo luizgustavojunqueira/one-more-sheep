@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+    <title>One More Sheep</title>
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 9' shape-rendering='crispEdges'><path fill='%23f7f4ea' d='M1 1h7v1h1v4H1zM0 2h1v3H0z'/><path fill='%23332d3b' d='M8 2h3v3H8zM2 6h1v2H2zM6 6h1v2H6z'/></svg>" />
+  </head>
+  <body>
+    <main>
+      <div id="view">
+        <canvas id="field" aria-label="Your land"></canvas>
+        <button id="hand"></button>
+        <div id="signs"></div>
+        <div id="card" hidden><div></div><nav></nav><button id="buy"></button></div>
+        <p id="line" role="status"></p>
+      </div>
+      <div id="way" tabindex="0"><i></i><p><canvas></canvas><b></b></p></div>
+      <div id="bar">
+        <div id="stats">
+          <p id="woolStat" tabindex="0"><b></b><small></small></p>
+          <p id="sheepStat" tabindex="0"><b></b><span></span><small></small></p>
+          <p id="cheeseStat" tabindex="0" hidden><b></b><small></small></p>
+        </div>
+        <div id="shop"></div>
+        <button id="exit" hidden><b></b></button>
+        <div id="corner">
+          <button id="cup" data-panel="marks" aria-expanded="false"></button>
+          <button id="gear" data-panel="menu" aria-expanded="false"></button>
+        </div>
+        <div id="marks" class="panel" hidden></div>
+        <div id="menu" class="panel" hidden>
+          <div class="set"><span data-t="Language"></span><button data-set="lang" data-value="en">English</button><button data-set="lang" data-value="pt">Português</button></div>
+          <label class="set"><span data-t="Sound"></span><input id="volume" type="range" min="0" max="100" /></label>
+          <label class="set"><span data-t="Music"></span><input id="tune" type="range" min="0" max="100" /></label>
+          <div class="set"><span data-t="Numbers"></span><button data-set="digits" data-value="short">1.23M</button><button data-set="digits" data-value="e">1.23e6</button></div>
+          <div class="set"><span data-t="Movement"></span><button data-set="motion" data-value="full" data-t="Full"></button><button data-set="motion" data-value="less" data-t="Reduced"></button></div>
+          <div class="set"><span data-t="Full screen"></span><button id="wide" data-t="Off"></button></div>
+          <div class="set"><span data-t="Save"></span><button id="copy" data-t="Copy save"></button><button id="paste" data-t="Load save"></button></div>
+          <form id="loader" hidden>
+            <textarea rows="3" spellcheck="false"></textarea>
+            <p role="alert"></p>
+            <button data-t="Load"></button><button type="button" id="cancel" data-t="Cancel"></button>
+          </form>
+          <div class="set"><button id="reset" data-t="Start over"></button></div>
+        </div>
+      </div>
+    </main>
+    <div id="tip" role="tooltip" hidden></div>
+    <div id="toast" role="status" hidden></div>
+    <div id="night" hidden>
+      <canvas></canvas>
+      <p id="tally"></p>
+      <button id="count"></button>
+      <div id="choice" hidden><p></p><div><button id="jump"></button><button id="stay"></button></div></div>
+      <div id="asleep" hidden><p></p><p></p><button></button></div>
+      <div id="morning" hidden><p></p><button></button></div>
+    </div>
+    <div id="pacts" hidden><p></p><div></div></div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

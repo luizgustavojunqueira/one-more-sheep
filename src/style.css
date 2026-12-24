@@ -1,0 +1,187 @@
+:root { --ink: #2a2536; --lift: #3b3449; --fleece: #f7f4ea; --dim: #a79fb5; --tag: #f7c531; --night: #161c3a; }
+* { box-sizing: border-box; margin: 0; }
+[hidden] { display: none !important; }
+html, body { height: 100%; }
+body { font: 24px/1 'Jersey 15', sans-serif; color: var(--fleece); background: var(--ink); overflow: hidden; }
+b { font-weight: 400; }
+button { font: inherit; color: inherit; border: 0; background: none; padding: 0; cursor: pointer; }
+:focus-visible { outline: 3px solid var(--tag); outline-offset: 0; }
+canvas { display: block; image-rendering: pixelated; }
+
+main { display: grid; grid-template: minmax(0, 1fr) auto auto / minmax(0, 1fr); height: 100dvh; }
+#view { position: relative; overflow: hidden; min-height: 0; }
+#view > canvas, #night > canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+#view, #view * { touch-action: none; }
+body { touch-action: manipulation; }
+#field.shears { cursor: none; }
+#fade { position: absolute; inset: 0; pointer-events: none; width: 100%; height: 100%; }
+/* For the keyboard only. */
+#hand { position: absolute; left: 12px; top: 12px; padding: 9px 15px; background: var(--ink); }
+#hand:not(:focus-visible) { opacity: 0; pointer-events: none; }
+
+/* Places for sale: a small stake in the ground. The rest is said when it is pressed. */
+#signs button { position: absolute; left: 0; top: 0; min-width: 54px; min-height: 54px; padding: 3px; display: grid; place-items: center; }
+#signs button canvas { filter: brightness(0.82) saturate(0.7); }
+#signs button.can canvas { filter: none; animation: ready 1.4s steps(3) infinite alternate; }
+#signs button:hover canvas, #signs button.on canvas { filter: brightness(1.15); }
+@keyframes ready { to { transform: translateY(-6px); } }
+body.still #signs canvas { animation: none; }
+
+#card {
+  position: absolute; left: 0; top: 0; z-index: 1; width: max-content; max-width: min(330px, calc(100% - 18px)); display: grid; gap: 12px; padding: 15px;
+  background: #6e5444; color: #e9dcc9; box-shadow: inset 0 -3px #554034, inset 0 3px #7d6251, 0 0 0 3px var(--ink);
+}
+#card div { display: grid; gap: 6px; }
+#card p:first-child { font-size: 30px; color: var(--fleece); }
+#card p.row { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 3px 24px; }
+#card p.row b { margin-left: auto; }
+#card small { font-size: 21px; color: #d9c6b0; }
+#card p.row b { color: #ffd98a; white-space: nowrap; }
+#card button { display: flex; justify-content: center; align-items: center; gap: 6px; min-height: 48px; padding: 9px 15px; background: #554034; color: #b5a38f; }
+#card nav { display: grid; gap: 6px; }
+#card nav button { justify-content: flex-start; gap: 12px; padding: 3px 12px; color: #e9dcc9; text-align: left; }
+#card nav button:hover { background: #5f4838; }
+#card nav button.on { background: var(--fleece); color: var(--ink); box-shadow: inset 0 -3px #c9c6d3; }
+#card nav button.off { opacity: .55; }
+#card nav button.on small { color: #6b6178; }
+#card nav span { display: grid; gap: 3px; }
+#card nav b { font-weight: inherit; }
+#card button.can { background: #c98f4e; color: #2a2536; box-shadow: inset 0 -3px #99673a, inset 0 3px #e0ac6a; }
+#card button.can:hover { background: #d89d5a; }
+/* Shown while the mouse is on a sign: the price is only read, the sign itself is the button. */
+#card.peek { pointer-events: none; }
+#card.peek #buy { justify-content: flex-start; min-height: 0; padding: 0; background: none; box-shadow: none; }
+#card.peek #buy.can { color: #ffd98a; }
+
+#tip {
+  position: fixed; left: 0; top: 0; z-index: 4; display: grid; gap: 6px; padding: 12px 15px; max-width: min(450px, calc(100vw - 24px));
+  background: var(--ink); box-shadow: 0 0 0 3px var(--lift); pointer-events: none;
+}
+#tip p { color: #cdc6d8; }
+#tip p:first-child { color: var(--fleece); font-size: 30px; }
+#tip p.row { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 3px 24px; }
+#tip p.row b { margin-left: auto; }
+#tip p.row b { color: var(--tag); white-space: nowrap; }
+
+#line {
+  position: absolute; left: 50%; top: 18px; translate: -50%; padding: 9px 15px; width: max-content; max-width: calc(100% - 24px);
+  background: var(--ink); opacity: 0; pointer-events: none;
+}
+#line.on { opacity: 1; }
+
+/* How far along the act is: the grass grows, and a sheep walks at its edge. */
+#way { position: relative; height: 9px; background: #1f1b2a; }
+#way::before { content: ''; position: absolute; inset: -9px 0 0; }
+#way i { position: absolute; left: 0; top: 0; bottom: 0; background: #6fa352; box-shadow: inset 0 3px #8ac45f; }
+#way p { position: absolute; left: 0; bottom: 6px; display: flex; align-items: center; gap: 6px; pointer-events: none; text-shadow: 3px 0 #2a2536, -3px 0 #2a2536, 0 3px #2a2536, 0 -3px #2a2536; }
+#way p.back { flex-direction: row-reverse; }
+
+#bar, #way { user-select: none; -webkit-user-select: none; }
+#bar { position: relative; display: flex; align-items: center; gap: 36px; padding: 0 24px; height: 96px; }
+#stats { display: flex; gap: 30px; font-size: 36px; }
+#stats p { position: relative; display: flex; align-items: center; gap: 9px; white-space: nowrap; height: 72px; }
+#stats small { position: absolute; left: 45px; bottom: 0; font-size: 21px; color: var(--dim); }
+#stats #woolStat { min-width: 126px; }
+#stats span { color: var(--dim); margin-left: -6px; }
+#shop { flex: 1; min-width: 0; display: flex; justify-content: safe center; align-self: stretch; overflow-x: auto; scrollbar-width: none; }
+#shop.more { mask-image: linear-gradient(to left, transparent, #000 60px); }
+#shop button { flex: none; min-width: 84px; padding: 0 6px; display: grid; justify-items: center; align-content: center; gap: 6px; color: var(--dim); cursor: default; outline-offset: -3px; }
+#shop button canvas { opacity: 0.4; }
+#shop button span { display: flex; align-items: center; gap: 6px; }
+#shop button.can { color: var(--tag); cursor: pointer; }
+#shop button.can canvas { opacity: 1; }
+#shop [data-have] { position: relative; }
+#shop [data-have]::after { content: attr(data-have); position: absolute; left: calc(50% + 15px); top: 6px; padding: 0 4px; background: var(--ink); color: var(--fleece); pointer-events: none; }
+#shop .either, #shop .other { position: relative; margin: 3px 0; padding: 0 9px; min-width: 102px; gap: 3px; background: #1f1b2a; box-shadow: inset 0 3px var(--dim), inset 0 -3px var(--dim); }
+#shop .either { margin-left: 9px; box-shadow: inset 0 3px var(--dim), inset 0 -3px var(--dim), inset 3px 0 var(--dim); }
+#shop .other { margin-right: 9px; box-shadow: inset 0 3px var(--dim), inset 0 -3px var(--dim), inset -3px 0 var(--dim); }
+#shop .other::before { content: attr(data-or); position: absolute; left: 0; top: 50%; transform: translate(-50%, -50%); padding: 0 6px; background: #1f1b2a; color: var(--fleece); z-index: 1; pointer-events: none; }
+#shop button.lost > canvas, #shop button.lost span { opacity: 0.25; }
+#shop .lost::after { content: ''; position: absolute; left: 18px; right: 18px; top: calc(50% - 2px); height: 4px; background: #d9483b; transform: rotate(-35deg); pointer-events: none; }
+#shop button.can.aimed, #shop button.can:hover { background: var(--lift); }
+#shop button.can:active canvas { transform: translateY(3px); }
+#exit { flex: none; margin: 0 auto; display: flex; align-items: center; gap: 12px; align-self: stretch; padding: 0 24px; font-size: 36px; color: var(--tag); }
+#exit:hover { background: var(--lift); }
+#corner { flex: none; display: flex; margin: 0 -9px 0 auto; }
+#corner button { padding: 9px; }
+#corner button:hover { background: var(--lift); }
+.panel { position: absolute; right: 12px; bottom: calc(100% + 12px); z-index: 2; background: var(--ink); box-shadow: 0 0 0 3px var(--lift); max-height: calc(100dvh - 130px); overflow-y: auto; }
+#menu { display: grid; gap: 6px; padding: 18px; width: min(450px, calc(100vw - 24px)); }
+.set { display: flex; align-items: center; gap: 6px; min-height: 42px; }
+.set > span { flex: 1; color: var(--dim); }
+.panel button { padding: 9px 12px; background: var(--lift); }
+.panel button:hover { background: #4d4560; }
+.panel button.on { background: var(--fleece); color: var(--ink); }
+#volume, #tune { width: 210px; accent-color: var(--fleece); }
+#loader { display: grid; grid-template-columns: auto auto 1fr; gap: 6px; }
+#loader textarea { grid-column: 1 / -1; font: 18px monospace; padding: 9px; border: 0; resize: vertical; background: var(--fleece); color: var(--ink); }
+#loader p { grid-column: 1 / -1; color: var(--tag); }
+#loader p:empty { display: none; }
+#marks { display: grid; grid-template-columns: repeat(6, 1fr); padding: 12px; }
+#marks button { padding: 9px; background: none; cursor: default; }
+#marks button canvas { filter: grayscale(1) brightness(0.55); opacity: 0.55; }
+#marks button.on { background: none; }
+#marks button.on canvas { filter: none; opacity: 1; }
+#toast { position: fixed; right: 12px; top: 18px; display: flex; align-items: center; gap: 12px; padding: 9px 15px; background: var(--ink); box-shadow: 0 0 0 3px var(--tag); pointer-events: none; }
+
+#night { position: fixed; inset: 0; background: var(--night); }
+#tally { position: absolute; top: 16%; width: 100%; text-align: center; font-size: 90px; }
+#night button { padding: 12px 24px; background: var(--fleece); color: var(--night); font-size: 30px; }
+#choice { position: absolute; bottom: 8%; width: 100%; display: grid; justify-items: center; gap: 24px; font-size: 36px; }
+#choice div { display: flex; gap: 24px; }
+#asleep { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 18px; background: #05040c; font-size: 45px; animation: wake 3s; }
+#asleep p + p { font-size: 27px; color: var(--dim); margin-bottom: 30px; }
+#choice { outline: none; }
+body.falling.still #bar, body.falling.still #line { transform: none; opacity: 0; transition: opacity 2s; }
+body.falling { background: #05040c; }
+body.falling #bar, body.falling #line { transform: translateY(-50vh) rotate(25deg) scale(0); transition: transform 5s cubic-bezier(0.7, 0, 1, 0.6) 1.2s; }
+#count { position: absolute; bottom: 10%; left: 50%; translate: -50%; }
+#morning { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 30px; background: #cfe6ee; color: var(--ink); font-size: 45px; text-align: center; padding: 24px; animation: wake 2.5s; }
+#night #morning button { background: var(--ink); color: var(--fleece); }
+@keyframes wake { from { opacity: 0; } }
+
+@media (max-width: 900px) {
+  #bar { flex-wrap: wrap; height: auto; gap: 0; padding: 9px 12px; }
+  #stats { flex: 1; min-width: 0; justify-content: space-between; gap: 9px; font-size: 24px; }
+  #stats #woolStat { min-width: 0; }
+  #stats p { gap: 6px; height: 60px; }
+  #stats small { left: 42px; font-size: 18px; }
+  #corner { margin-left: 6px; }
+  #corner button { padding: 9px 4px; }
+  /* Three counters do not fit with the capacity. It is in the tooltip. */
+  #stats:has(#cheeseStat:not([hidden])) span, body[data-stage='space'] #stats span { display: none; }
+  #stats:has(#cheeseStat:not([hidden])) { font-size: 21px; gap: 3px; }
+  #stats:has(#cheeseStat:not([hidden])) p { gap: 2px; }
+  #stats:has(#cheeseStat:not([hidden])) p canvas { margin-left: -4px; }
+  #stats:has(#cheeseStat:not([hidden])) ~ #corner { margin-left: 2px; }
+  #stats:has(#cheeseStat:not([hidden])) small { left: 34px; font-size: 17px; }
+  #toast { top: 84px; }
+  #shop { order: 3; flex: 0 0 100%; height: 84px; justify-content: safe start; }
+  #exit { order: 3; flex: 0 0 100%; height: 84px; justify-content: center; }
+}
+body.still #morning, body.still #asleep { animation: none; }
+@media (prefers-reduced-motion: reduce) { #morning, #asleep, #signs canvas { animation: none; } }
+
+.gain { position: absolute; z-index: 3; display: flex; align-items: center; gap: 6px; pointer-events: none; font-size: 36px; font-weight: inherit; color: var(--fleece); text-shadow: 3px 3px 0 #2a2536; animation: rise 1.6s steps(16) forwards; }
+#view .spent { color: #e8bda9; }
+@keyframes rise { 60% { opacity: 1; } to { opacity: 0; transform: translateY(-42px); } }
+
+#pacts { position: fixed; inset: 0; z-index: 5; overflow-y: auto; display: grid; align-content: safe center; justify-items: center; gap: 42px; padding: 24px; background: #05040c; animation: wake 3s; }
+#pacts > p { font-size: 36px; }
+#pacts > div { display: flex; justify-content: center; gap: 24px; width: min(1050px, 100%); }
+#pacts button { flex: 1; display: grid; grid-template-rows: auto auto auto 1fr; justify-items: center; gap: 12px; padding: 24px 18px; line-height: 1.1; }
+#pacts canvas { height: 135px; margin-bottom: 12px; filter: brightness(0.3); }
+#pacts b { font-size: 30px; color: var(--tag); }
+#pacts small { font-size: inherit; color: var(--dim); }
+#pacts button:hover, #pacts button:focus-visible { background: #14101f; }
+#pacts button:hover canvas, #pacts button:focus-visible canvas { filter: none; }
+@media (pointer: coarse) { #pacts canvas { filter: brightness(0.8); } }
+@media (max-width: 700px) {
+  #pacts { gap: 18px; padding: 18px 12px; }
+  #pacts > div { flex-direction: column; gap: 6px; }
+  #pacts button { grid-template: auto auto 1fr / 96px 1fr; justify-items: start; text-align: left; gap: 6px 15px; padding: 15px 9px; }
+  #pacts canvas { height: 72px; grid-row: 1 / 4; align-self: center; margin: 0; }
+  #pacts b { font-size: 27px; }
+}
+body.still #pacts { animation: none; }
+@media (prefers-reduced-motion: reduce) { #pacts { animation: none; } }
