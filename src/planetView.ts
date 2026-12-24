@@ -1,7 +1,7 @@
 import { fill, fmt, has, hash, noise, type Row } from './act.ts'
 import {
   BARK, CITIES, COLS, CONT, FULL, GIFTS, HOME, LAND, MAX_PUSHES, MOVE_SECONDS, NEEDS, PLACES, RAID_SECONDS, RING, ROWS, SOUTH,
-  aim, atGates, canStorm, choosing, forward, guarded, open, planet, price, push, ready, storm, won, type Planet, type Sail,
+  aim, atGates, canStorm, citiesOf, choosing, forward, guarded, open, planet, price, push, ready, storm, won, type Planet, type Sail,
 } from './planet.ts'
 import { along, route, sea, type Route } from './route.ts'
 import { coated, dog, sheep, tall as leggy } from './sprites.ts'
@@ -245,8 +245,10 @@ export class PlanetView implements View<Planet> {
     return less > 0 ? fill('{n} more sheep needed on this continent', { n: fmt(Math.ceil(less)) }) : null
   }
   private about(i: number): Row[] {
-    const { s } = this
-    return [CITIES.get(i)!, ...(guarded(i) ? ['Its dogs slow the flock down nearby'] : []), ['Costs', fill('{n} sheep', { n: fmt(price(s, i)) })], ...(s.opened.includes(CONT[i]) ? [['Ready to go', fill('{n} sheep', { n: fmt(ready(s, i)) })] as Row] : [])]
+    // A city by itself gives little. What counts is the last one.
+    const { s } = this, c = CONT[i], place = fill(PLACES[c], {})
+    return [CITIES.get(i)!, ...(guarded(i) ? ['Its dogs slow the flock down nearby'] : []), ['Costs', fill('{n} sheep', { n: fmt(price(s, i)) })], ...(s.opened.includes(CONT[i]) ? [['Ready to go', fill('{n} sheep', { n: fmt(ready(s, i)) })] as Row] : []),
+      [fill('Cities left in {place}', { place }), String(citiesOf(c).filter((k) => !s.quiet.includes(k)).length)], fill('Once {place} is yours: {gift}', { place, gift: fill(GIFTS[c], {}) })]
   }
   card(id: string): Card {
     if (!id.startsWith('city')) return { rows: [] }
@@ -273,7 +275,7 @@ export class PlanetView implements View<Planet> {
     if (city >= 0 && s.raids.some((r) => r.city === city)) rows = [CITIES.get(city)!, 'The flock is on its way in']
     else if (city >= 0) rows = s.quiet.includes(city) ? [CITIES.get(city)!, 'Nobody is left'] : [...this.about(city), this.missing(city) ?? 'A click storms it']
     else if (this.dogs.some(([x, y]) => Math.hypot(x - mouse.x, y - mouse.y) < 5 * this.life)) rows = ['Sheepdogs', 'They slow the flock down around their city, until you take it']
-    else if (c >= 0 && !s.opened.includes(c)) rows = [PLACES[c], ['Once it is yours', fill(GIFTS[c], {})], ...(choosing(s) ? [] : ['Win the continent you are on first'])]
+    else if (c >= 0 && !s.opened.includes(c)) rows = [PLACES[c], fill('Once it is yours: {gift}', { gift: fill(GIFTS[c], {}) }), ...(choosing(s) ? [] : ['Win the continent you are on first'])]
     else if (LAND[i] !== '.' && s.cover[i] < 1 && !open(s, i)) rows = [NEEDS[LAND[i]][0], NEEDS[LAND[i]][2]]
     else if (way && s.pushes >= 1 && s.time < 90) rows = ['A click pushes the flock this way']
     return rows && { rows, x: mouse.x * PIXEL, y: (mouse.y - 6) * PIXEL }

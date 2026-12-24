@@ -188,6 +188,7 @@ export const PT: Record<string, string> = {
   'Galaxies send out sheep three times as often': 'As galáxias mandam ovelhas três vezes mais vezes',
   'Joins any sheep of up to {n} universes': 'Junta com qualquer ovelha de até {n} universos',
   'Music': 'Música',
+  'Cities left in {place}': 'Cidades que faltam na {place}', 'Once {place} is yours: {gift}': 'Quando a {place} for sua: {gift}',
   'Made for a computer. It works on a phone, but it is a tight fit.': 'Feito para computador. No celular funciona, mas fica apertado.',
   'Company': 'Companhia',
   'Bring one of them back from the dark': 'Traga uma delas de volta do escuro',
