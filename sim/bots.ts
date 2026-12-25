@@ -97,7 +97,7 @@ export function playSpace(day: number, wool: number, active: number, log: Log): 
     wait = 0
     if (s.comet < -3 && Math.random() < 0.25) catchComet(s)
     if (s.size !== size) { size = s.size; log(s.time, `--- size ${size}`, space.sheep(s)) }
-    if (s.size === 2) s.roles.forEach((r, i) => { if (r) s.roles[i] = ROLES[i % 3] })
+    if (s.size === 2) s.roles.forEach((r, i) => { if (r) s.roles[i] = ROLES[i % ROLES.length] })
     if (s.leaps < 1) return
     if (!s.size) {
       const want = wanting(s)

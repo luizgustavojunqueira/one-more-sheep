@@ -15,9 +15,9 @@ export const PACTS: Pact[][] = [
     { id: 'blind', name: 'The one with no face', gives: 'Time runs twice as fast while you click nothing.', takes: 'Each click slows it down for five seconds.' },
   ],
   [
-    { id: 'candle', name: 'The one with the candle', gives: 'You can hush them twice as often.', takes: 'They wake up more easily.' },
+    { id: 'candle', name: 'The one with the candle', gives: 'You can put them to sleep twice as often.', takes: 'They wake up more easily.' },
     { id: 'hole', name: 'The hollow one', gives: 'Those who fall asleep never wake up.', takes: 'Each one takes fewer along.' },
-    { id: 'legs', name: 'The one with too many legs', gives: 'Each hush puts two more places to sleep.', takes: 'You can hush them less often.' },
+    { id: 'legs', name: 'The one with too many legs', gives: 'Each time, two more places fall asleep too.', takes: 'You can put them to sleep less often.' },
   ],
 ]
 export const ROUNDS = PACTS.length + 1

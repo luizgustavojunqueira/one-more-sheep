@@ -1,6 +1,6 @@
 import '@fontsource/jersey-15'
 import './style.css'
-import { credit, fill, gap, pact, share, affordable, buy, brief, fmt, hash, per, type Gauge, type Offer, type Row } from './act.ts'
+import { dec, credit, fill, gap, pact, share, affordable, buy, brief, fmt, hash, per, type Gauge, type Offer, type Row } from './act.ts'
 import { CAPS, type Country } from './country.ts'
 import { CountryView } from './countryView.ts'
 import { FarmView } from './farmView.ts'
@@ -24,10 +24,10 @@ import { chime, meet, snip, sound, thud } from './sound.ts'
 import { PlanetView } from './planetView.ts'
 import { canStorm, cityLine, price as wall, ready, storm, target, type Planet } from './planet.ts'
 import { SpaceView } from './spaceView.ts'
-import { probeCost, type Space } from './space.ts'
+import { ROLES, probeCost, type Space } from './space.ts'
 import { prepare as prepareCountry } from './countryView.ts'
 import { prepare as preparePlanet } from './planetView.ts'
-import { tint, type Card, type View } from './view.ts'
+import { tint, type Card, type Spot, type View } from './view.ts'
 
 const KEY = 'one-more-sheep'
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T
@@ -47,7 +47,7 @@ let away = 0 // wool earned while the page was closed
 function stored<T>(key: string, base: T): T {
   try { return { ...base, ...JSON.parse(localStorage.getItem(key) ?? '{}') } } catch { return base }
 }
-const config = stored(KEY + '-settings', { lang: (navigator.language.startsWith('pt') ? 'pt' : 'en') as Lang, digits: 'short' as Digits, motion: 'full', volume: 60, tune: 50, warned: false })
+const config = stored(KEY + '-settings', { lang: (navigator.language.startsWith('pt') ? 'pt' : 'en') as Lang, digits: 'short' as Digits, motion: 'full', volume: 60, tune: 50, moved: false })
 const life: Life = stored(KEY + '-life', newLife())
 let game: Game = read() ?? wakeUp(1)
 
@@ -74,6 +74,8 @@ function revive(raw: any): Game {
   if (stage === 'space' && sky.size === 2 && sky.star.length > 100) sky.size = 3
   // Leaps used to fly on past what they were aimed at.
   if (stage === 'space') { sky.shots = sky.shots.filter((v) => v.n !== undefined); sky.jumps = sky.jumps.filter((j) => j.n !== undefined) }
+  // Springboards are gone, and those galaxies weave instead.
+  if (stage === 'space') { sky.roles = sky.roles.map((r) => (r && !ROLES.includes(r) ? 'loom' : r)); if (!ROLES.includes(sky.last)) sky.last = 'loom' }
   // Before probes, nothing was hidden.
   if (stage === 'space' && !(s as any).known) { sky.known = (sky.size ? sky.star : sky.body).map(() => true); sky.seen = [] }
   settle(g)
@@ -194,14 +196,13 @@ function paintWay() {
   walker.style.transform = `translateX(${Math.max(0, Math.min(wide - walker.offsetWidth, k > 0.5 ? x - walker.offsetWidth : x - 39))}px)`
 }
 
-const NAMES: Record<string, string> = { cup: 'Achievements', gear: 'Settings' }
+const NAMES: Record<string, string> = { gear: 'Menu' }
 /** There may be sheep enough, but never all of them can be spent. */
 const short = (o: Offer<any>) => !!o.sheep && act().spare(game.s) < o.sheep
 function tipFor(id: string): Row[] {
   if (id === 'wool' || id === 'sheep' || id === 'cheese') return act().about(game.s, id, income)
-  if (id.startsWith('mark:')) { const m = MARKS.find((m) => m.id === id.slice(5))!; return [m.name, m.how] }
   if (id === 'way') return [AIMS[game.stage][0], ['Done', done()], AIMS[game.stage][1]]
-  if (id in NAMES) return $($(id).dataset.panel!).hidden ? [NAMES[id]] : []
+  if (id in NAMES) return narrow() ? [] : $($(id).dataset.panel!).hidden ? [NAMES[id]] : []
   const o = act().offers(game.s).find((o) => o.id === id)
   if (!o) return []
   const extra = [...change(o, act().gauge(o.id)), ...change(o, act().also?.(o.id))]
@@ -268,10 +269,16 @@ function paintCard() {
   button.setAttribute('aria-disabled', String(!can))
   button.onclick = () => purchase(o.id)
 }
-/** Above its place on the map, or below if there is no room. */
+let held: { id: string; at: Spot; w: number; h: number } | null = null
+/** Above its place on the map, or below if there is no room. While it is open it never shrinks, nor follows a planet along its orbit. */
 function placeCard() {
-  const box = $('card'), at = chosen ? view().spot(chosen) : null
-  if (box.hidden || !at) return
+  const box = $('card'), now = chosen ? view().spot(chosen) : null
+  if (box.hidden || !now) { held = null; return }
+  const id = `${chosen} ${box.querySelector('nav')!.hidden}`
+  if (held?.id !== id) { held = { id, at: now, w: 0, h: 0 }; box.style.minWidth = box.style.minHeight = '' }
+  const at = now.adrift ? held.at : now
+  if (box.offsetWidth > held.w) box.style.minWidth = `${(held.w = box.offsetWidth)}px`
+  if (box.offsetHeight > held.h) box.style.minHeight = `${(held.h = box.offsetHeight)}px`
   const view_ = $('view'), w = box.offsetWidth, h = box.offsetHeight, x = at.x + at.dx * 40, y = at.y + at.dy * 40
   const top = y - h - 42 >= 9 ? y - h - 42 : y + 36
   box.style.transform = `translate(${Math.round(Math.max(9, Math.min(view_.clientWidth - w - 9, x - w / 2)))}px, ${Math.round(Math.max(9, Math.min(view_.clientHeight - h - 9, top)))}px)`
@@ -291,7 +298,8 @@ const lines = (rows: Row[]) => rows.map((r) => {
   return p
 })
 function paintTip() {
-  const on = pointed?.isConnected && pointed.offsetParent ? pointed : null, map = on ? null : view().look?.()
+  // In the list everything is already said.
+  const listed = narrow() && !!pointed?.closest('#shop'), on = !listed && pointed?.isConnected && pointed.offsetParent ? pointed : null, map = on ? null : view().look?.()
   const tip = $('tip'), rows = on ? tipFor(on.dataset.tip!) : map?.rows ?? []
   tip.hidden = !rows.length
   if (!rows.length) { tipKey = ''; return }
@@ -309,7 +317,7 @@ function paintTip() {
 }
 /** Pointing at one of two choices strikes out the one that would be lost. */
 function strike() {
-  for (const el of tiles.values()) el.classList.toggle('lost', !!el.dataset.rival && pointed?.dataset.tip === el.dataset.rival)
+  for (const el of tiles.values()) el.classList.toggle('lost', !narrow() && !!el.dataset.rival && pointed?.dataset.tip === el.dataset.rival)
 }
 function explain(el: HTMLElement, id: string) {
   el.dataset.tip = id
@@ -328,7 +336,7 @@ const touch = (text: string) => matchMedia('(pointer: coarse)').matches ? t(text
 let armed = ''
 /** With a mouse a click buys. By touch the first tap explains and the second one buys. */
 const press = (id: string) => (e: MouseEvent) => {
-  if ((e as PointerEvent).pointerType === 'touch' && armed !== id) { armed = id; return }
+  if ((e as PointerEvent).pointerType === 'touch' && !narrow() && armed !== id) { armed = id; return }
   purchase(id)
 }
 
@@ -351,7 +359,7 @@ function sync(box: HTMLElement, pool: Map<string, HTMLButtonElement>, list: Offe
         el.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse' && $('card').classList.contains('peek')) openCard(null) })
       }
       if (o.place) el.onclick = (e) => { if ((e as PointerEvent).pointerType === 'mouse') { const now = act().offers(game.s).find((n) => n.id === o.id); if (!now) return; if (affordable(act(), game.s, now)) { openCard(null); purchase(o.id) } else lacking(now, el!); return } const keys = el!.matches(':focus-visible'); openCard(chosen === o.id ? null : o.id); if (keys && chosen) $('card').querySelector<HTMLElement>('button:not([hidden])')!.focus() }
-      else { explain(el, o.id); const go = press(o.id); el.onclick = (e) => { const now = act().offers(game.s).find((n) => n.id === o.id); if (now && short(now) && (e as PointerEvent).pointerType === 'mouse') lacking(now, el!); go(e) } }
+      else { explain(el, o.id); const go = press(o.id); el.onclick = (e) => { const now = act().offers(game.s).find((n) => n.id === o.id); if (now && (narrow() ? !now.full && !now.wait && !affordable(act(), game.s, now) : short(now) && (e as PointerEvent).pointerType === 'mouse')) lacking(now, el!); go(e) } }
       pool.set(o.id, el)
     }
     // Two that exclude each other share a frame, with an "or" between them.
@@ -370,20 +378,54 @@ function sync(box: HTMLElement, pool: Map<string, HTMLButtonElement>, list: Offe
 const tiles = new Map<string, HTMLButtonElement>(), signs = new Map<string, HTMLButtonElement>()
 const make = (tag: string, text = '') => { const el = document.createElement(tag); el.textContent = text; return el }
 
+/** On a narrow screen the shop is a list behind a button, which says whether it is worth opening. */
+const narrow = () => innerWidth <= 900
+let retell = 0
+function openStore(on: boolean) {
+  $('shop').classList.toggle('open', on)
+  $('store').setAttribute('aria-expanded', String(on))
+  retell = 0
+  if (on) { openPanel(null); openCard(null); $('shop').scrollTop = 0; paint() }
+}
+function paintStore(list: Offer<any>[]) {
+  const box = $('store') as HTMLButtonElement, ready = list.some((o) => affordable(act(), game.s, o)), open = $('shop').classList.contains('open')
+  const put = (tag: string, text: string) => { const el = box.querySelector(tag)!; if (el.textContent !== text) el.textContent = text }
+  put('b', t('Upgrades')); put('small', list.length ? String(list.length) : '')
+  box.classList.toggle('can', ready)
+  box.disabled = !list.length
+  if (!open) return
+  if (!tiles.size || !narrow()) { openStore(false); return }
+  // What each one does, told a few times a second.
+  if (performance.now() < retell) return
+  retell = performance.now() + 400
+  for (const [id, el] of tiles) {
+    const rows = tipFor(id).filter((r) => typeof r === 'string' || (r[0] !== 'Costs' && r[0] !== 'You give up')), key = JSON.stringify(rows), about = el.querySelector('div')!
+    if (about.dataset.key === key) continue
+    about.dataset.key = key
+    about.replaceChildren(...lines(rows))
+  }
+}
+
 function paintOffers() {
   const all = over() ? [] : act().offers(game.s)
   const places = all.filter((o) => o.place)
-  sync($('shop'), tiles, all.filter((o) => !o.place), (o) => [icon(o.id), make('span')])
+  sync($('shop'), tiles, all.filter((o) => !o.place), (o) => [icon(o.id), make('div'), make('span')])
+  paintStore(all.filter((o) => !o.place && !o.full))
   sync($('signs'), signs, places, (o) => [sign(`stake${o.mark ?? ''}`, game.stage !== 'farm' ? 2.25 : innerWidth < 700 ? 3 : 4)])
   $('shop').classList.toggle('more', $('shop').scrollWidth - $('shop').clientWidth - $('shop').scrollLeft > 6)
   paintCard()
 }
 
+const onPhone = () => innerWidth <= 900 && matchMedia('(pointer: coarse)').matches
 function placeSigns() {
-  const box = $('view'), pad = 9, set: { el: HTMLElement; x: number; y: number; w: number; h: number }[] = []
+  const box = $('view'), pad = 9, roams = !!view().zoom && onPhone(), set: { el: HTMLElement; x: number; y: number; w: number; h: number }[] = []
   for (const [id, el] of signs) {
     const at = view().spot(id)
     if (!at) continue
+    // On a map that is dragged about, a sign waits at its own place, even when that is out of sight.
+    const away = roams && (at.x < 0 || at.y < 0 || at.x > box.clientWidth || at.y > box.clientHeight)
+    el.style.visibility = away ? 'hidden' : ''
+    if (away) continue
     const w = el.offsetWidth, h = el.offsetHeight
     const x = at.x - w / 2 + at.dx * (w / 2 + 12), y = at.y - h / 2 + at.dy * (h / 2 + 9)
     const clamp = (v: number, max: number) => Math.round(Math.max(pad, Math.min(max - pad, v)))
@@ -400,7 +442,7 @@ function placeSigns() {
   placeCard()
 }
 
-const rate = (n: number) => (n < 1e5 ? per(n) : `${brief(n)}/s`)
+const rate = (n: number) => (narrow() && n >= 1e4 && n < 1e5 && config.digits === 'short' ? `${dec(Math.floor(n / 100) / 10)}k/s` : n < 1e5 ? per(n) : `${brief(n)}/s`)
 const put = (id: string, i: number, text: string) => {
   const el = $(id).querySelectorAll('b, span, small')[i]
   if (el.textContent !== text) el.textContent = text
@@ -428,6 +470,10 @@ function paint() {
     const next = a.offers(s).find((o) => o.id === 'field')
     if (!next || a.sheep(s) < a.room(s) || !affordable(a, s, next)) stuckAt = s.time
     else if (s.time - stuckAt > 12 && s.time > hinted && !chosen && !$('line').classList.contains('on')) { hinted = s.time + 30; say('No room left. The sign sells more land') }
+  }
+  if (!config.moved && view().zoom && !chosen && onPhone() && !$('line').classList.contains('on')) {
+    config.moved = true; configure()
+    say('Drag to look around, and use two fingers to zoom')
   }
   if (game.stage === 'farm' && !life.strays && (s as Farm).stray < 0 && !s.upgrades.includes('dog') && !$('line').classList.contains('on')) say('A lost sheep. Click to bring it in')
   if (game.stage === 'country' && !life.deals && (s as Country).cart < 0 && !chosen && !$('line').classList.contains('on')) say('The wool merchant is passing. Click for free wool')
@@ -467,9 +513,7 @@ function paint() {
   // Each counter keeps room for the longest number it may show, so that nothing beside it moves.
   const crowd = a.room(s), most = brief(crowd)
   slot('woolStat', longest(peaks[0] = Math.max(peaks[0], Math.abs(s.wool))))
-  // A phone has no room for the capacity next to the cheese or in space, and shortens the longest numbers.
-  const tight = innerWidth <= 900 && (game.stage === 'space' || a.cheeseRate(s) !== null)
-  slot('sheepStat', tight ? longest(crowd) : (crowd < 1e6 ? wide(most.replace(/\d/g, '0')) : longest(crowd)) + wide(`/${most}`))
+  slot('sheepStat', (crowd < (narrow() ? 1e5 : 1e6) ? wide(most.replace(/\d/g, '0')) : longest(crowd)) + wide(`/${most}`))
   slot('cheeseStat', longest(peaks[1] = Math.max(peaks[1], a.cheese(s))))
   put('sheepStat', 2, game.stage === 'undo' ? '' : rate(a.lambs(s)))
   Object.assign(music, { round: game.round, done: a.progress(s), plain: game.stage === 'undo' && (s as Undo).layer > 2 })
@@ -479,7 +523,7 @@ function paint() {
   put('cheeseStat', 1, rate(made ?? 0))
   const endless = (s as Partial<Dream>).endless, finished = game.stage === 'dream' ? !!endless : over()
   $('exit').hidden = !finished
-  $('shop').hidden = finished && !endless
+  $('shop').hidden = $('store').hidden = finished && !endless
   if (finished) put('exit', 0, t(endless ? 'Jump the fence' : following(game) ? LEAVE[game.stage]! : 'Go to bed'))
   document.body.dataset.stage = game.stage
   document.body.classList.toggle('falling', !!(s as Partial<Dream>).broken)
@@ -499,6 +543,7 @@ function slot(id: string, digits: number) {
   if (el.style.getPropertyValue('--w') !== w) el.style.setProperty('--w', w)
 }
 function start(next: Game) {
+  $('shop').classList.remove('open'); $('store').setAttribute('aria-expanded', 'false')
   peaks = [0, 0]
   if (game.stage === 'undo') lastView.close()
   game = settle(next)
@@ -665,12 +710,26 @@ function praise() {
     clearTimeout(toastTimer)
     toastTimer = window.setTimeout(() => { $('toast').hidden = true }, 5000)
     chime()
-    marks.get(m.id)?.classList.add('on')
-    marks.get(m.id)?.setAttribute('aria-label', `${t(m.name)}. ${t(m.how)}`)
+    showMarks(!$('marks').hidden)
     return
   }
 }
-const marks = new Map<string, HTMLButtonElement>()
+/** The menu shows either the settings or, once asked, only the achievements. */
+function showMarks(on: boolean) {
+  $('marks').hidden = !on
+  $('menu').classList.toggle('won', on)
+  $('cup').setAttribute('aria-expanded', String(on))
+  $('cup').querySelector('b')!.textContent = `${life.marks.length}/${MARKS.length}`
+  $('cup').querySelector('canvas')?.remove()
+  $('cup').prepend(icon(on ? 'back' : 'cup', 2.25))
+  if (on) $('marks').replaceChildren(...MARKS.map((m) => {
+    const el = make('div'), about = make('div')
+    about.append(make('p', t(m.name)), make('p', t(m.how)))
+    el.append(icon(m.art), about)
+    el.classList.toggle('on', life.marks.includes(m.id))
+    return el
+  }))
+}
 
 $('hand').onclick = () => { view().key(); paint() }
 const point = (type: 'move' | 'down' | 'up' | 'leave') => (e: PointerEvent) => {
@@ -681,13 +740,13 @@ const point = (type: 'move' | 'down' | 'up' | 'leave') => (e: PointerEvent) => {
 // On a map that moves: one finger drags it, two zoom, and a touch that does neither is a tap.
 const fingers = new Map<number, { x: number; y: number }>()
 let strayed = 0
-function drag(e: PointerEvent, type: 'down' | 'move' | 'up') {
+function drag(e: PointerEvent, type: 'down' | 'move' | 'up', onSign = false) {
   const v = view(), r = canvas.getBoundingClientRect(), p = { x: e.clientX - r.left, y: e.clientY - r.top }
   if (!v.zoom) { fingers.clear(); if (type === 'down') openCard(null); return }
   if (type === 'down') { if (!fingers.size) strayed = 0; fingers.set(e.pointerId, p); if (fingers.size > 1) strayed = 99; return }
   const was = fingers.get(e.pointerId)
   if (!was) return
-  if (type === 'up') { fingers.delete(e.pointerId); if (e.type === 'pointerup' && strayed < 9) { const id = v.tap!(p.x, p.y); openCard(id === chosen ? null : id) } return }
+  if (type === 'up') { fingers.delete(e.pointerId); if (e.type === 'pointerup' && strayed < 9 && !onSign) { const id = v.tap!(p.x, p.y); openCard(id === chosen ? null : id) } return }
   if (fingers.size === 1) {
     strayed += Math.hypot(p.x - was.x, p.y - was.y)
     if (strayed >= 9) v.pan!(p.x - was.x, p.y - was.y)
@@ -709,9 +768,15 @@ canvas.addEventListener('pointerdown', (e) => { canvas.setPointerCapture(e.point
 canvas.addEventListener('pointerup', (e) => { drag(e, 'up'); point('up')(e) })
 canvas.addEventListener('pointercancel', (e) => { drag(e, 'up'); point('up')(e) })
 canvas.addEventListener('pointerleave', point('leave'))
+// A finger that starts on a sign moves the map just the same, and only a tap opens the sign.
+for (const [name, type] of [['pointerdown', 'down'], ['pointermove', 'move'], ['pointerup', 'up'], ['pointercancel', 'up']] as const)
+  $('signs').addEventListener(name, (e) => { if (e.pointerType !== 'mouse' && view().zoom) drag(e, type, true) })
+$('signs').addEventListener('click', (e) => { if ((e as PointerEvent).pointerType !== 'mouse' && e.detail && view().zoom && strayed >= 9) e.stopPropagation() }, true)
 
-const panels = [$('cup'), $('gear')]
+const panels = [$('gear')]
+$('cup').onclick = () => { showMarks(!!$('marks').hidden); $('menu').scrollTop = 0 }
 function openPanel(id: string | null) {
+  showMarks(false)
   for (const b of panels) {
     const on = b.dataset.panel === id && $(id).hidden
     $(b.dataset.panel!).hidden = !on
@@ -721,25 +786,19 @@ function openPanel(id: string | null) {
 for (const b of panels) { b.onclick = () => openPanel(b.dataset.panel!); explain(b, b.id) }
 for (const id of ['wool', 'sheep', 'cheese']) explain($(`${id}Stat`), id)
 explain($('way'), 'way')
+$('store').onclick = () => openStore(!$('shop').classList.contains('open'))
 {
-  const c = $('way').querySelector('canvas')!, img = sheep(13, 3, 0, 'r', false)
+  const c = $('way').querySelector('canvas')!, img = sheep(narrow() ? 9 : 13, 3, 0, 'r', false)
   c.width = img.width; c.height = img.height; c.style.width = `${img.width * 3}px`
   c.getContext('2d')!.drawImage(img, 0, 0)
 }
 addEventListener('pointerdown', (e) => {
   if (pointed && !pointed.contains(e.target as Node)) { pointed = null; armed = ''; paintTip() }
   if (!(e.target as HTMLElement).closest('.panel, #corner')) openPanel(null)
+  if ($('shop').classList.contains('open') && !(e.target as HTMLElement).closest('#shop, #store')) openStore(false)
 })
-addEventListener('keydown', (e) => { if (e.key === 'Escape') { openPanel(null); openCard(null) } })
+addEventListener('keydown', (e) => { if (e.key === 'Escape') { openStore(false); openPanel(null); openCard(null) } })
 
-for (const m of MARKS) {
-  const el = make('button') as HTMLButtonElement
-  el.append(icon(m.art, 2.25))
-  el.classList.toggle('on', life.marks.includes(m.id))
-  explain(el, `mark:${m.id}`)
-  marks.set(m.id, el)
-  $('marks').append(el)
-}
 
 /** Puts the settings into effect, in every place that shows text. */
 function configure() {
@@ -757,10 +816,8 @@ function configure() {
     if (el.dataset.value === 'short') el.textContent = config.lang === 'pt' ? '1,23M' : '1.23M'
     if (el.dataset.value === 'e') el.textContent = config.lang === 'pt' ? '1,23e6' : '1.23e6'
   }
-  $('cup').setAttribute('aria-label', t('Achievements'))
-  $('gear').setAttribute('aria-label', t('Settings'))
+  $('gear').setAttribute('aria-label', t('Menu'))
   canvas.setAttribute('aria-label', t('Your land'))
-  for (const m of MARKS) marks.get(m.id)!.setAttribute('aria-label', `${t(m.name)}. ${t(m.how)}`)
   $('wide').textContent = t(document.fullscreenElement ? 'On' : 'Off')
   $('line').classList.remove('on')
   tipKey = ''
@@ -798,7 +855,6 @@ $('loader').onsubmit = (e) => {
     const raw = JSON.parse(atob(box.value.trim())), next = revive(raw.game)
     // Achievements from both farms are kept.
     if (Array.isArray(raw.life?.marks)) life.marks = [...new Set([...life.marks, ...raw.life.marks.filter((id: unknown) => MARKS.some((m) => m.id === id))])]
-    for (const m of MARKS) marks.get(m.id)!.classList.toggle('on', life.marks.includes(m.id))
     $('loader').hidden = true
     openPanel(null)
     start(next)
@@ -890,15 +946,10 @@ if (import.meta.env.DEV) Object.assign(window, { game: {
 } })
 
 for (const id of ['wool', 'sheep', 'cheese']) $(`${id}Stat`).prepend(icon(id, 2.25))
-$('gear').prepend(icon('gear', 2.25))
-$('cup').prepend(icon('cup', 2.25))
+$('gear').prepend(icon('menu', 2.25))
 configure()
 start(game)
 if (game.ending === 'jump') finished()
 else if (game.ending === 'falling') ending()
 else if (away >= 1) say(t('{n} wool while you were away', { n: fmt(away) }))
-else if (!config.warned && innerWidth <= 900 && matchMedia('(pointer: coarse)').matches) {
-  config.warned = true; configure()
-  say('Made for a computer. It works on a phone, but it is a tight fit.')
-}
 requestAnimationFrame(frame)

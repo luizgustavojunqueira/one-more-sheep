@@ -29,7 +29,7 @@ body { touch-action: manipulation; }
 body.still #signs canvas { animation: none; }
 
 #card {
-  position: absolute; left: 0; top: 0; z-index: 1; width: max-content; max-width: min(330px, calc(100% - 18px)); display: grid; gap: 12px; padding: 15px;
+  position: absolute; left: 0; top: 0; z-index: 1; width: max-content; max-width: min(330px, calc(100% - 18px)); display: grid; align-content: start; gap: 12px; padding: 15px;
   background: #6e5444; color: #e9dcc9; box-shadow: inset 0 -3px #554034, inset 0 3px #7d6251, 0 0 0 3px var(--ink);
 }
 #card div { display: grid; gap: 6px; }
@@ -116,11 +116,19 @@ body.still #signs canvas { animation: none; }
 #loader textarea { grid-column: 1 / -1; font: 18px monospace; padding: 9px; border: 0; resize: vertical; background: var(--fleece); color: var(--ink); }
 #loader p { grid-column: 1 / -1; color: var(--tag); }
 #loader p:empty { display: none; }
-#marks { display: grid; grid-template-columns: repeat(6, 1fr); padding: 12px; }
-#marks button { padding: 9px; background: none; cursor: default; }
-#marks button canvas { filter: grayscale(1) brightness(0.55); opacity: 0.55; }
-#marks button.on { background: none; }
-#marks button.on canvas { filter: none; opacity: 1; }
+#cup { display: flex; align-items: center; gap: 12px; text-align: left; }
+#cup span { flex: 1; }
+/* Only the achievements, one below the other, as in the list of upgrades. */
+#menu.won { width: min(900px, calc(100vw - 24px)); }
+#menu.won > :not(#cup, #marks) { display: none; }
+#menu.won #cup { position: sticky; top: 0; z-index: 1; }
+#marks { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+#marks > div { display: grid; grid-template-columns: 48px minmax(0, 1fr); align-items: center; gap: 12px; padding: 9px 6px; color: var(--dim); }
+#marks > div div { display: grid; gap: 3px; font-size: 21px; }
+#marks p:first-child { font-size: 24px; }
+#marks canvas { filter: grayscale(1) brightness(0.55); opacity: 0.55; }
+#marks .on canvas { filter: none; opacity: 1; }
+#marks .on p:first-child { color: var(--fleece); }
 #toast { position: fixed; right: 12px; top: 18px; display: flex; align-items: center; gap: 12px; padding: 9px 15px; background: var(--ink); box-shadow: 0 0 0 3px var(--tag); pointer-events: none; }
 
 #night { position: fixed; inset: 0; background: var(--night); }
@@ -140,23 +148,44 @@ body.falling #bar, body.falling #line { transform: translateY(-50vh) rotate(25de
 @keyframes wake { from { opacity: 0; } }
 
 @media (max-width: 900px) {
-  #bar { flex-wrap: wrap; height: auto; gap: 0; padding: 9px 12px; }
-  #stats { flex: 1; min-width: 0; justify-content: space-between; gap: 9px; font-size: 24px; }
-  #stats p { flex: var(--w, 5) 0 0; min-width: max-content; gap: 6px; height: 60px; }
+  /* Counters above, one thing to press below, and the menu always in the corner. */
+  #bar { display: grid; grid-template-columns: minmax(0, 1fr) 60px; height: auto; gap: 12px 9px; padding: 6px 12px 12px; }
+  #stats { grid-column: 1 / -1; min-width: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; font-size: 24px; }
+  /* Fixed shares, so that no number ever moves the one beside it. */
+  #stats:has(#cheeseStat:not([hidden])) { grid-template-columns: minmax(0, 31fr) minmax(0, 43fr) minmax(0, 26fr); }
+  #stats p { min-width: 0; gap: 6px; height: 60px; }
   #stats small { left: 42px; font-size: 18px; }
-  #corner { margin-left: 6px; }
-  #corner button { padding: 9px 4px; }
-  /* Three counters do not fit with the capacity. It is in the tooltip. */
-  #stats:has(#cheeseStat:not([hidden])) span, body[data-stage='space'] #stats span { display: none; }
-  #stats:has(#cheeseStat:not([hidden])) { font-size: 21px; gap: 3px; }
-  #stats:has(#cheeseStat:not([hidden])) p { gap: 2px; }
-  #stats:has(#cheeseStat:not([hidden])) p canvas { margin-left: -4px; }
-  #stats:has(#cheeseStat:not([hidden])) ~ #corner { margin-left: 2px; }
-  #stats:has(#cheeseStat:not([hidden])) small { left: 34px; font-size: 17px; }
-  #toast { top: 84px; }
-  #shop { order: 3; flex: 0 0 100%; height: 84px; justify-content: safe start; }
-  #exit { order: 3; flex: 0 0 100%; height: 84px; justify-content: center; }
+  #corner { grid-area: 2 / 2; margin: 0; }
+  #corner button { width: 60px; height: 60px; display: grid; place-items: center; padding: 0; background: var(--lift); }
+  #toast { top: 99px; }
+  /* The same sheet as the upgrades: from side to side, on top of the bar. */
+  #menu, #menu.won { left: 0; right: 0; bottom: 100%; width: auto; max-height: calc(100dvh - 190px); box-shadow: 0 -3px var(--lift); }
+  #menu { grid-template-columns: minmax(0, 1fr); padding: 12px; }
+  #menu #volume, #menu #tune { width: min(210px, 50vw); }
+  #store { position: relative; min-width: 0; height: 60px; background: var(--lift); font-size: 30px; }
+  #store.can { box-shadow: inset 0 0 0 3px var(--tag); }
+  #store:disabled { background: #312b3e; color: var(--dim); cursor: default; }
+  /* How many are on sale, like the count on a phone's icons. */
+  #store small { position: absolute; right: -6px; top: -9px; min-width: 30px; padding: 3px 6px; background: #d9483b; color: var(--fleece); font-size: 24px; text-align: center; }
+  #store small:empty { display: none; }
+  #exit { min-width: 0; height: 60px; margin: 0; background: var(--lift); justify-content: center; padding: 0 9px; font-size: 30px; }
+
+  #shop { display: none; }
+  #shop.open { position: absolute; left: 0; right: 0; bottom: 100%; z-index: 2; display: flex; flex-direction: column; justify-content: flex-start; max-height: min(52dvh, calc(100dvh - 190px)); padding: 6px 0; overflow: hidden auto; background: var(--ink); box-shadow: 0 -3px var(--lift); }
+  #shop.more { mask-image: none; }
+  #shop button { width: 100%; min-height: 66px; padding: 9px 15px; grid-template-columns: 48px minmax(0, 1fr) auto; justify-items: start; align-items: center; gap: 12px; text-align: left; }
+  #shop button div { display: grid; gap: 3px; font-size: 21px; color: var(--dim); }
+  #shop button div p:first-child { font-size: 24px; color: var(--fleece); }
+  #shop button div p b { margin-left: 9px; color: var(--fleece); }
+  #shop button > span { font-size: 24px; }
+  #shop [data-have]::after { content: none; }
+  #shop .either, #shop .other { width: auto; margin: 0 6px; padding: 12px 9px; box-shadow: inset 3px 0 var(--dim), inset -3px 0 var(--dim), inset 0 3px var(--dim); }
+  #shop .either { margin-top: 6px; }
+  #shop .other { margin-bottom: 6px; box-shadow: inset 3px 0 var(--dim), inset -3px 0 var(--dim), inset 0 -3px var(--dim); }
+  #shop .other::before { left: 50%; top: 0; }
 }
+#shop:not(.open) button div { display: none; }
+@media (min-width: 901px) { #store, #shop button div { display: none; } }
 body.still #morning, body.still #asleep { animation: none; }
 @media (prefers-reduced-motion: reduce) { #morning, #asleep, #signs canvas { animation: none; } }
 
@@ -166,6 +195,13 @@ body.still #morning, body.still #asleep { animation: none; }
 
 #pacts { position: fixed; inset: 0; z-index: 5; overflow-y: auto; display: grid; align-content: safe center; justify-items: center; gap: 42px; padding: 24px; background: #05040c; animation: wake 3s; }
 #pacts > p { font-size: 36px; }
+#pacts > small { margin-top: -24px; text-align: center; }
+#pacts > small[hidden] { display: none; }
+#pacts ul { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 6px 24px; margin: -18px 0 0; padding: 0; list-style: none; color: var(--dim); }
+#pacts ul[hidden] { display: none; }
+#pacts li { display: flex; align-items: center; gap: 9px; }
+#pacts li canvas { height: 48px; margin: 0; filter: none; }
+#pacts li b { font-size: inherit; font-weight: inherit; }
 #pacts > div { display: flex; justify-content: center; gap: 24px; width: min(1050px, 100%); }
 #pacts button { flex: 1; display: grid; grid-template-rows: auto auto auto 1fr; justify-items: center; gap: 12px; padding: 24px 18px; line-height: 1.1; }
 #pacts canvas { height: 135px; margin-bottom: 12px; filter: brightness(0.3); }
@@ -183,3 +219,8 @@ body.still #morning, body.still #asleep { animation: none; }
 }
 body.still #pacts { animation: none; }
 @media (prefers-reduced-motion: reduce) { #pacts { animation: none; } }
+@media (max-width: 479px) { #marks { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 379px) { #stats { gap: 6px; font-size: 22px; } #stats p { gap: 4px; } #stats small { left: 40px; } }
+@media (max-width: 900px) { #card { width: min(330px, calc(100% - 18px)); } }
+@media (max-width: 900px) { #way b { font-size: 24px; } }
+@media (max-width: 480px) { #pacts { gap: 9px; padding: 9px 12px; } #pacts > p { font-size: 30px; } #pacts > small { margin: 0; font-size: 22px; } #pacts ul { margin: 0; gap: 0 15px; font-size: 21px; } #pacts button { padding: 6px 0; gap: 3px 12px; font-size: 23px; line-height: 1; } #pacts button canvas { margin-bottom: 0; } #pacts li canvas { height: 30px; } #pacts ul:has(li:nth-child(3)) li:first-child { width: 100%; justify-content: center; } }

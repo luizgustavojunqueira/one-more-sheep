@@ -28,9 +28,9 @@ export interface Space extends Base {
   comet: number // seconds until a comet comes by, or below 0 while it crosses
 }
 
-/** Looms pay, nurseries fill the others up, and springboards send leaps sooner and further. */
-export type Role = 'loom' | 'nursery' | 'board'
-export const ROLES: Role[] = ['loom', 'nursery', 'board']
+/** Looms pay, and nurseries fill the others up. */
+export type Role = 'loom' | 'nursery'
+export const ROLES: Role[] = ['loom', 'nursery']
 export interface Near { name: string; x: number; y: number; area: number; shape: 'spiral' | 'ring' | 'oval' | 'tail' | 'cloud'; color: string; core: string }
 export const NEAR: Near[] = [
   { name: 'Milky Way', x: -0.05, y: 0.1, area: 1, shape: 'spiral', color: '#8fa4d8', core: '#ffe9b0' },
@@ -99,10 +99,9 @@ export const WEBS: Web[] = [
 /** Stars this close to the middle are lost to the black hole until it is plugged. */
 export const HOLE = 0.27
 export const web = (s: Space) => WEBS[s.size - 1]
-/** Some stars and galaxies burst when wrapped, and from some a sheep leaps twice as far. */
-export type Odd = 'giant' | 'pulsar' | null
-const ODD = WEBS.map(({ at, home }, w) => at.map((_, i): Odd => { const n = hash(i, 40 + w); return i === home || w === 1 ? null : n > 0.94 ? 'giant' : n < 0.06 ? 'pulsar' : null }))
-export const odd = (s: Space, i: number) => ODD[s.size - 1][i]
+/** Some stars and galaxies burst when wrapped. */
+const GIANTS = WEBS.map(({ at, home }, w) => at.map((_, i) => i !== home && w !== 1 && hash(i, 40 + w) > 0.94))
+export const giant = (s: Space, i: number) => GIANTS[s.size - 1][i]
 
 // Probes, for each size: how far one flies, how far it sees, its speed, the price of the first and how much
 // dearer they get with each place found. A probe that finds nothing never raises the price, so nobody can be priced out.
@@ -206,13 +205,13 @@ export function newSpace(day: number, wool: number): Space {
 export const maxLeaps = (s: Space) => (gave(s, MARS) ? 6 : 3)
 /** How many galaxies next door do one thing. They keep doing it out among the rest. */
 export const doing = (s: Space, r: Role) => s.roles.filter((x) => x === r).length
-export const LOOM = 1, NURSERY = 0.18, BOARD = 0.3, FURTHER = 0.08
-export const leapEvery = (s: Space) => [3, 24, 12, 30][s.size] / (1 + doing(s, 'board') * BOARD) / (has(s, 'sling') ? 3 : 1) / (gave(s, MERCURY) ? 2 : 1)
+export const LOOM = 1, NURSERY = 0.18
+export const leapEvery = (s: Space) => [3, 24, 12, 30][s.size] / (has(s, 'sling') ? 3 : 1) / (gave(s, MERCURY) ? 2 : 1)
 /** Sheep double and double again until they start to run out of room. */
 const breed = (c: number, rate: number, dt: number) => (c > 0 ? Math.min(1, c + rate * dt * (c < 0.5 ? c : 1.06 - c)) : 0)
 const fillRate = (s: Space) => 0.025 * (gave(s, URANUS) ? 2 : 1) * (has(s, 'thick') ? 2 : 1) * (has(s, 'nest') ? 1.6 : 1)
 export const reach = (s: Space) => web(s).reach * (s.size === 1 && has(s, 'far') ? 1.5 : 1) * (s.size === 1 && has(s, 'long') ? 1.8 : 1) *
-  (s.size === 2 ? (has(s, 'lens') ? 1.35 : 1) * (1 + doing(s, 'board') * FURTHER) : 1) * (s.size === 3 && has(s, 'thread') ? 1.4 : 1)
+  (s.size === 2 ? (has(s, 'lens') ? 1.35 : 1) : 1) * (s.size === 3 && has(s, 'thread') ? 1.4 : 1)
 export const lost = (s: Space, i: number) => s.size === 1 && !has(s, 'plug') && Math.hypot(...web(s).at[i]) < HOLE
 /** Home starts out with everything there was so far. Anywhere else a few arrive and multiply. */
 const inWeb = (s: Space, fill: number, i: number) => { const { from, each, home } = web(s); return i === home && fill > 0 ? from * (each / from) ** fill : each * fill ** 3 }
@@ -296,7 +295,7 @@ export function nearestFull(s: Space, i: number) {
   let best = -1, near = Infinity
   s.star.forEach((f, j) => {
     const d = j !== i && (f >= 1 || (s.size === 2 && s.roles[j] && f > STAY + 0.05)) ? Math.hypot(at[j][0] - at[i][0], at[j][1] - at[i][1]) : Infinity
-    if (d < near && d < reach(s) * (s.size === 2 ? 1 : 3) * (odd(s, j) === 'pulsar' ? 2 : 1)) { near = d; best = j }
+    if (d < near && d < reach(s) * (s.size === 2 ? 1 : 3)) { near = d; best = j }
   })
   return best
 }
@@ -343,9 +342,9 @@ function tick(s: Space, dt: number) {
     const rush = Math.max(1, 30 / Math.max(1, bare(s)))
     for (let i = 0; i < at.length; i++) {
       if (s.star[i] >= 1) continue
-      if (s.star[i] > 0) { s.star[i] = Math.min(1, s.star[i] + dt / (s.size === 1 ? 15 : 8)); if (s.star[i] >= 1 && odd(s, i) === 'giant') burst(s, i); continue }
+      if (s.star[i] > 0) { s.star[i] = Math.min(1, s.star[i] + dt / (s.size === 1 ? 15 : 8)); if (s.star[i] >= 1 && giant(s, i)) burst(s, i); continue }
       if (lost(s, i) || !s.known[i]) continue
-      const close = full.filter((j) => Math.hypot(at[j][0] - at[i][0], at[j][1] - at[i][1]) < R * (odd(s, j) === 'pulsar' ? 2 : 1))
+      const close = full.filter((j) => Math.hypot(at[j][0] - at[i][0], at[j][1] - at[i][1]) < R)
       // With a run-up some of them make it across the dark between the arms.
       if (!close.length && (has(s, 'quick') || s.size === 3) && Math.random() < 0.004 * rush * dt && !s.jumps.some((j) => j.to === i)) { const from = nearestFull(s, i); if (from >= 0) s.jumps.push({ from, to: i, left: JUMP_SECONDS, n: 0 }) }
       if (close.length && Math.random() < eager * rush * close.length * dt && !s.jumps.some((j) => j.to === i))

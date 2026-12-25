@@ -1,9 +1,9 @@
 import { dec, fill, fmt, has, hash, noise, type Row } from './act.ts'
 import { drawing } from './icons.ts'
 import { astronaut, dyed, satellite, shaded, sheep, tall } from './sprites.ts'
-import { bare, BLAST, BOARD, BODIES, FURTHER, GIFTS, HOLE, LOOM, NEAR, NURSERY, ROLES, WEBS, canLand, catchComet, cometAt, cometWool, flight, gave, huge, jumpTo, launch, course, cargo, cargoFar,  leapTo, leapEvery, lost, maxLeaps, nearestFull, odd, place, probeCost, probeSees, unknown, wanting, type Space } from './space.ts'
+import { bare, BLAST, BODIES, GIFTS, HOLE, LOOM, NEAR, NURSERY, ROLES, WEBS, canLand, catchComet, cometAt, cometWool, flight, gave, huge, jumpTo, launch, course, cargo, cargoFar,  leapTo, leapEvery, lost, maxLeaps, nearestFull, giant, place, probeCost, probeSees, unknown, wanting, type Space } from './space.ts'
 import { FULL } from './planet.ts'
-import { Camera, PIXEL, Slow, fit, strips, type Card, type Spot, type View } from './view.ts'
+import { handheld, Camera, PIXEL, Slow, fit, strips, type Card, type Spot, type View } from './view.ts'
 
 const SUN = BODIES.length - 1
 const STARS = ['#ffe9b0', '#ffd08a', '#cfe0ff', '#ffffff', '#ffb8a0']
@@ -29,26 +29,48 @@ export class SpaceView implements View<Space> {
     this.ctx = canvas.getContext('2d')!
     this.onLeap = onLeap
   }
-  load(s: Space) { this.s = s; this.mouse = null; this.sky.forget(); this.fogKey = ''; this.balls = []; this.discs = []; this.chosen = -1; this.cam.reset(); this.seen() }
+  load(s: Space) { this.s = s; this.mouse = null; this.sky.forget(); this.fogKey = ''; this.balls = []; this.discs = []; this.chosen = -1; this.cam.reset(); this.free = false; this.fresh = true; this.seen() }
   /** Starts over with what is full now, so nothing old bursts again. */
   private seen() { this.level = this.s.size; this.waves = []; this.done = new Set(this.s.star.flatMap((f, i) => (f >= 1 ? [i] : []))) }
   private level = 0
 
   // The plane is squashed to fill whatever shape the window has.
-  private get rx() { return this.W / 2 - 14 }
+  // On a phone it keeps the shape it has on a computer and is wider than the screen, so the player looks around it.
+  private get rx() { return this.held ? this.ry * 1.7 : this.W / 2 - 14 }
   private get ry() { return this.H / 2 - 14 }
   private X(x: number) { return this.cam.X(this.W / 2 + x * this.rx) }
   private Y(y: number) { return this.cam.Y(this.H / 2 + y * this.ry) }
+  /** The size of what is painted behind it all: the whole screen, even seen from the furthest away. */
+  private get back() { const k = this.cam.min; return { w: Math.ceil(this.W / k), h: Math.ceil(this.H / k) } }
   /** A place on the plane, from a screen pixel. */
   private plane(x: number, y: number) { const [a, b] = this.cam.back(x, y); return [(a - this.W / 2) / this.rx, (b - this.H / 2) / this.ry] }
   /** Shown as a backdrop on the last night, with nothing of its own to press. */
   backdrop = false
   whereIs(i: number): [number, number] { const { s } = this, p = s.size ? { x: WEBS[s.size - 1].at[i][0], y: WEBS[s.size - 1].at[i][1] } : place(i, s.time); return [this.X(p.x), this.Y(p.y)] }
-  pan(dx: number, dy: number) { this.cam.pan(dx, dy) }
-  zoom(by: number, x: number, y: number) { this.cam.by(by, x, y) }
+  pan(dx: number, dy: number) { this.free = true; this.cam.pan(dx, dy) }
+  zoom(by: number, x: number, y: number) { this.free = true; this.cam.by(by, x, y) }
+  private free = false // the player has moved the map, so leave it where it is
+  private fresh = true
+  /** On a phone, looks at what has been found so far and a little of the dark around it. */
+  private follow(dt: number) {
+    const { s } = this
+    if (this.free || !this.held) return
+    if (this.backdrop) { this.cam.towards(this.cam.min, this.W / 2, this.H / 2, 1); return }
+    let u0 = 0, u1 = 0, v0 = 0, v1 = 0
+    if (!s.size) { v1 = u1 = Math.max(...BODIES.map((b, i) => (s.known[i] ? b.orbit : 0))); u0 = v0 = -u1 } else {
+      const at = s.size === 2 ? NEAR.map((n) => [n.x, n.y]) : WEBS[s.size - 1].at, found = at.filter((_, i) => s.known[i])
+      if (found.length) { u0 = Math.min(...found.map((p) => p[0])); u1 = Math.max(...found.map((p) => p[0])); v0 = Math.min(...found.map((p) => p[1])); v1 = Math.max(...found.map((p) => p[1])) }
+    }
+    // Between fitting its height and fitting its width: the rest is a drag away.
+    const zoom = Math.max(0.8, Math.min(2.4, (2 / (v1 - v0 + 0.36)) ** 0.65 * ((2 * this.cam.min) / (u1 - u0 + 0.36)) ** 0.35))
+    this.cam.towards(zoom, this.W / 2 + ((u0 + u1) / 2) * this.rx, this.H / 2 + ((v0 + v1) / 2) * this.ry, this.fresh ? 1 : 1 - Math.exp(-dt * 2))
+    this.fresh = false
+  }
   /** The size on screen of something that is `n` pixels wide on the whole map. */
-  private big(n: number) { return Math.round(n * this.cam.zoom) }
-  private size(i: number) { return Math.max(3, Math.round(BODIES[i].radius * Math.min(this.rx * 0.75, this.ry) * 1.7 * this.cam.zoom)) }
+  private big(n: number) { return Math.round(n * (this.held ? (this.cam.zoom < 1 ? Math.max(0.6, this.cam.zoom) : this.cam.zoom ** 0.4) : this.cam.zoom)) }
+  /** On a phone things grow far slower than the map does, so that coming closer pulls them apart. */
+  private get held() { return handheld(this.W, this.H) }
+  private size(i: number) { return Math.max(3, Math.round(BODIES[i].radius * Math.min(this.rx * 0.75, this.ry) * (this.held ? 1.1 : 1.7) * this.cam.zoom)) }
 
   private star(x: number, y: number) {
     const { s } = this, { at } = WEBS[s.size - 1]
@@ -72,7 +94,7 @@ export class SpaceView implements View<Space> {
   private disc(x: number, y: number) {
     return NEAR.findIndex((n, i) => this.s.known[i] && Math.hypot(this.X(n.x) - x, this.Y(n.y) - y) < this.radius(i) + 7)
   }
-  private radius(i: number) { return Math.max(5, Math.round((0.036 + 0.02 * Math.log10(NEAR[i].area * 10)) * Math.min(this.rx * 0.9, this.ry) * 1.9 * this.cam.zoom)) }
+  private radius(i: number) { return Math.max(5, Math.round((0.036 + 0.02 * Math.log10(NEAR[i].area * 10)) * Math.min(this.rx * 0.9, this.ry) * (this.held ? 1.3 : 1.9) * this.cam.zoom)) }
   private onComet(x: number, y: number) {
     const c = cometAt(this.s)
     return c && Math.hypot(this.X(c.x) - x, this.Y(c.y) - y) < this.big(14) ? { x: this.X(c.x), y: this.Y(c.y) } : null
@@ -106,7 +128,8 @@ export class SpaceView implements View<Space> {
   /** Where the sheep of a leap to planet i would come from, and how many. */
   private sent(i: number): Row[] {
     const c = cargo(this.s, i)
-    return c && c.n > 0 ? [[fill('Each leap, from {place}', { place: fill(BODIES[c.pad].name, {}) }), `+${fmt(c.n * FULL)}`]] : []
+    // Always the same two rows: the planet that sends them changes all the time, and the card must not jump with it.
+    return [['Leaving from', c ? fill(BODIES[c.pad].name, {}) : '-'], ['Each leap', c ? `+${fmt(Math.max(0, c.n) * FULL)}` : '-']]
   }
   /** A leap with none ready makes the sheep in the corner shake their heads. */
   private leapt(ok: boolean) { if (!ok && this.s.leaps < 1) this.no = 0.4; this.onLeap(ok) }
@@ -134,7 +157,7 @@ export class SpaceView implements View<Space> {
         if (!near) return { rows: [...rows, 'Too far to leap'] }
         return { rows, choices: [{ icon: 'sheep', name: 'Leap there', note: this.wait(ready), on: false, off: !ready, act: () => { jumpTo(s, i) } }] }
       }
-      const what = { loom: ['loom', 'Looms', fill('Wool +{n}%', { n: String(LOOM * 100) })], nursery: ['nest', 'Nurseries', fill('Galaxies fill {n}% faster', { n: String(NURSERY * 100) })], board: ['spring', 'Springboards', fill('Leaps {n}% sooner, {far}% further', { n: String(BOARD * 100), far: String(FURTHER * 100) })] }
+      const what = { loom: ['loom', 'Looms', fill('Wool +{n}%', { n: String(LOOM * 100) })], nursery: ['nest', 'Nurseries', fill('Galaxies fill {n}% faster', { n: String(NURSERY * 100) })] }
       return { rows, choices: ROLES.map((r) => ({ icon: what[r][0], name: what[r][1], note: what[r][2], on: s.roles[i] === r, act: () => { s.roles[i] = s.last = r } })) }
     }
     const i = Number(id.slice(4)), { s } = this, b = BODIES[i], c = s.body[i] ?? 0
@@ -154,7 +177,7 @@ export class SpaceView implements View<Space> {
   }
   spot(id: string): Spot | null {
     if (!this.W) return null
-    if (id.startsWith('body')) { if (this.s.size) return null; const p = place(Number(id.slice(4)), this.s.time); return { x: this.X(p.x) * PIXEL, y: this.Y(p.y) * PIXEL, dx: 0, dy: 0 } }
+    if (id.startsWith('body')) { if (this.s.size) return null; const p = place(Number(id.slice(4)), this.s.time); return { x: this.X(p.x) * PIXEL, y: this.Y(p.y) * PIXEL, dx: 0, dy: 0, adrift: true } }
     if (id.startsWith('disc')) { if (this.s.size !== 2) return null; const n = NEAR[Number(id.slice(4))]; return { x: this.X(n.x) * PIXEL, y: this.Y(n.y) * PIXEL, dx: 0, dy: 0 } }
     if (id !== 'home0') return null
     const p = this.s.size ? { x: WEBS[this.s.size - 1].at[WEBS[this.s.size - 1].home][0], y: WEBS[this.s.size - 1].at[WEBS[this.s.size - 1].home][1] } : place(2, this.s.time)
@@ -181,7 +204,7 @@ export class SpaceView implements View<Space> {
       const i = this.disc(m.x, m.y)
       if (i < 0) return null
       const rows = this.galaxyRows(i)
-      rows.push(...(s.roles[i] ? ['Click to choose what it does'] : nearestFull(s, i) < 0 ? ['Too far to leap'] : [[fill('Each leap, from {place}', { place: fill(NEAR[nearestFull(s, i)].name, {}) }), `+${fmt(cargoFar(s, nearestFull(s, i), i) * WEBS[1].each)}`] as Row, ...wait]))
+      rows.push(...(s.roles[i] ? ['Click to choose what it does'] : nearestFull(s, i) < 0 ? ['Too far to leap'] : [['Leaving from', fill(NEAR[nearestFull(s, i)].name, {})] as Row, ['Each leap', `+${fmt(cargoFar(s, nearestFull(s, i), i) * WEBS[1].each)}`] as Row, ...wait]))
       return { rows, x: this.X(NEAR[i].x) * PIXEL, y: (this.Y(NEAR[i].y) - this.radius(i) - 3) * PIXEL }
     }
     const { at } = WEBS[s.size - 1], i = this.star(m.x, m.y)
@@ -190,14 +213,17 @@ export class SpaceView implements View<Space> {
         ? { rows: ['Black hole', 'Sheep go in. That is all.'], x: m.x * PIXEL, y: (m.y - 6) * PIXEL } : null
     }
     const rows: Row[] = lost(s, i) ? ['Too close to the black hole'] : nearestFull(s, i) < 0 ? ['Too far to leap'] : wait.length ? wait : [s.size === 3 ? 'A click sends some ahead' : 'A click sends sheep here']
-    const what = odd(s, i)
-    if (what && !lost(s, i)) rows.unshift(...(what === 'giant' ? [s.size === 1 ? 'Red giant' : 'Restless galaxy', 'Bursts when wrapped and scatters sheep all around'] : [s.size === 1 ? 'Pulsar' : 'Spinning galaxy', 'From here sheep leap twice as far']))
+    if (giant(s, i) && !lost(s, i)) rows.unshift(s.size === 1 ? 'Red giant' : 'Restless galaxy', 'Bursts when wrapped and scatters sheep all around')
     return { rows, x: this.X(at[i][0]) * PIXEL, y: (this.Y(at[i][1]) - 5) * PIXEL }
   }
 
+  private behind(img: HTMLCanvasElement) {
+    const { w, h } = this.back, { cam } = this
+    this.ctx.drawImage(img, cam.X((this.W - w) / 2), cam.Y((this.H - h) / 2), w * cam.zoom, h * cam.zoom)
+  }
   /** Far background. It dims as the light is used up. */
   private paintSky(left: number) {
-    const { W, H, rx, ry } = this, { size } = this.s
+    const { rx, ry } = this, { w: W, h: H } = this.back, { size } = this.s
     left = Math.round(left * 12) / 12
     this.sky.update(W, H, [W, H, size, left].join(), { x: 0, y: 0, scale: 1 }, (g) => strips(g, (px, o, y) => {
       const v = (y - H / 2) / ry
@@ -218,7 +244,7 @@ export class SpaceView implements View<Space> {
   private lit = 0 // how many of the lit places are already cut out of the dark
   /** What no probe has lit up yet stays black, with a ragged edge. */
   private paintFog() {
-    const { s, W, H, fog } = this
+    const { s, fog } = this, { w: W, h: H } = this.back
     if (!s.seen.length) return
     const key = [W, H, s.size, probeSees(s), unknown(s) > 0].join()
     const fresh = key !== this.fogKey || this.lit > s.seen.length
@@ -243,7 +269,7 @@ export class SpaceView implements View<Space> {
         g.globalCompositeOperation = 'source-over'
       } else this.lit = s.seen.length
     }
-    if (unknown(s)) this.ctx.drawImage(fog, this.cam.X(0), this.cam.Y(0), W * this.cam.zoom, H * this.cam.zoom)
+    if (unknown(s)) this.behind(fog)
   }
   private paintProbes() {
     const { ctx, s } = this
@@ -251,14 +277,14 @@ export class SpaceView implements View<Space> {
       const x = this.X(p.x), y = this.Y(p.y), k = (this.clock * 0.7) % 1, R = probeSees(s) * this.cam.zoom * k
       ctx.fillStyle = `rgba(143,208,255,${(0.5 * (1 - k)).toFixed(2)})`
       for (let a = 0; a < 40; a++) ctx.fillRect(Math.round(x + Math.cos(a / 6.37) * R * this.rx), Math.round(y + Math.sin(a / 6.37) * R * this.ry), 1, 1)
-      const big = this.big(has(s, 'eyes') ? 13 : 9)
+      const big = this.big(this.held ? (has(s, 'eyes') ? 8 : 6) : has(s, 'eyes') ? 13 : 9)
       ctx.drawImage(satellite(this.clock % 0.6 < 0.3), Math.round(x) - (big >> 1), Math.round(y) - (big >> 1), big, big)
       // Curious ones go along for the ride.
-      if (has(s, 'seekers')) { const img = astronaut(sheep(this.big(8), 3, 0, p.tx < p.x ? 'l' : 'r', false), p.tx < p.x); ctx.drawImage(img, Math.round(x) - (img.width >> 1), Math.round(y - big * 0.3) - img.height) }
+      if (has(s, 'seekers')) { const img = astronaut(sheep(this.held ? 5 : this.big(8), 3, 0, p.tx < p.x ? 'l' : 'r', false), p.tx < p.x); ctx.drawImage(img, Math.round(x) - (img.width >> 1), Math.round(y - big * 0.3) - img.height) }
     }
     const c = cometAt(s)
     if (c) {
-      const x = Math.round(this.X(c.x)), y = Math.round(this.Y(c.y)), wide = this.big(14), mote = this.big(1), img = sheep(wide, 3, Math.floor(this.clock * 8) % 2, 'l', false)
+      const x = Math.round(this.X(c.x)), y = Math.round(this.Y(c.y)), wide = this.big(this.held ? 9 : 14), mote = this.big(1), img = sheep(wide, 3, Math.floor(this.clock * 8) % 2, 'l', false)
       for (let k = 0; k < 34; k++) { const n = hash(k, Math.floor(this.clock * 12)); ctx.fillStyle = k < 12 ? '#dff4ff' : k < 22 ? '#8fd0ff' : '#4f7fc0'; if (n > k / 40) ctx.fillRect(x + this.big(6 + k), y + this.big((n - 0.5) * (3 + k * 0.25) - 2), mote * 2, mote) }
       ctx.drawImage(img, x - (wide >> 1), y - Math.round(wide * 0.57))
     }
@@ -278,14 +304,17 @@ export class SpaceView implements View<Space> {
   frame(dt: number) {
     const [W, H] = fit(this.canvas)
     if (!W || !H) return
-    this.W = W; this.H = H; this.clock += dt; this.cam.size(W, H)
-    if (this.level !== this.s.size) { this.cam.reset(); this.seen() }
+    this.W = W; this.H = H; this.clock += dt
+    this.cam.min = this.held ? W / (2 * this.rx + 20) : 1
+    this.cam.size(W, H, 1, 1 / this.cam.min)
+    if (this.level !== this.s.size) { this.cam.reset(); this.free = false; this.fresh = true; this.seen() }
+    this.follow(dt)
     const { ctx, s } = this
     const covered = s.size ? s.star.reduce((a, b) => a + b, 0) / s.star.length : s.body[SUN]
     this.paintSky(1 - covered)
     ctx.imageSmoothingEnabled = false
     ctx.fillStyle = '#14162c'; ctx.fillRect(0, 0, W, H)
-    ctx.drawImage(this.sky.image, this.cam.X(0), this.cam.Y(0), W * this.cam.zoom, H * this.cam.zoom)
+    this.behind(this.sky.image)
     this.dt = dt
     this.paintFog()
     if (s.size === 2) this.paintNear(); else if (s.size) this.paintWeb(); else this.paintPlanets()
@@ -293,12 +322,13 @@ export class SpaceView implements View<Space> {
     this.no -= dt
     if (this.backdrop) return
     // Leaps ready, bottom left.
+    const [w, gap, up] = this.held ? [9, 13, 21] : [14, 18, 26]
     for (let k = 0; k < maxLeaps(s); k++) {
-      const ready = Math.max(0, Math.min(1, s.leaps - k)), img = astronaut(sheep(14, 3, 0, 'r', false), false)
+      const ready = Math.max(0, Math.min(1, s.leaps - k)), img = astronaut(sheep(w, 3, 0, 'r', false), false)
       ctx.globalAlpha = ready >= 1 ? 1 : 0.3
-      ctx.drawImage(img, 8 + k * 18 + (this.no > 0 ? (Math.floor(this.no * 20) % 2 ? 1 : -1) : 0), H - 26)
+      ctx.drawImage(img, 8 + k * gap + (this.no > 0 ? (Math.floor(this.no * 20) % 2 ? 1 : -1) : 0), H - up)
       ctx.globalAlpha = 1
-      if (ready < 1) { ctx.fillStyle = '#f7c531'; ctx.fillRect(8 + k * 18, H - 13, Math.round(13 * ready), 1) }
+      if (ready < 1) { ctx.fillStyle = '#f7c531'; ctx.fillRect(8 + k * gap, H - up + w - 1, Math.round((w - 1) * ready), 1) }
     }
   }
 
@@ -373,7 +403,7 @@ export class SpaceView implements View<Space> {
       for (let k = (this.clock * 14) % 6; k < d; k += 6) ctx.fillRect(Math.round(x + ((ex - x) * k) / d), Math.round(y + ((ey - y) * k) / d), 1, 1)
     }
     for (const v of s.shots) {
-      const wide = this.big(huge(s) ? 20 : 10), left = v.bx < v.ax, img = this.traveller(wide, Math.floor(this.clock * 8) % 2, left)
+      const wide = this.held ? this.big(huge(s) ? 11 : 8) : this.big(huge(s) ? 20 : 10), left = v.bx < v.ax, img = this.traveller(wide, Math.floor(this.clock * 8) % 2, left)
       // They spread out side by side, the outer ones a little behind, and come together to land.
       const k = Math.max(0, Math.min(1, 1 - (v.left + Math.abs(v.lane) * 0.09 * v.all * (v.left / v.all)) / v.all)), sx = this.X(v.ax), sy = this.Y(v.ay), dx = this.X(v.bx) - sx, dy = this.Y(v.by) - sy, d = Math.hypot(dx, dy) || 1
       const out = v.lane * wide * 1.15 * Math.min(1, Math.sin(k * Math.PI) * 1.6), x = Math.round(sx + dx * k - (dy / d) * out - wide / 2), y = Math.round(sy + dy * k + (dx / d) * out - wide * 0.4)
@@ -413,16 +443,15 @@ export class SpaceView implements View<Space> {
       if (!s.known[i] && !f) return
       if (x < -30 || y < -30 || x > this.W + 30 || y > this.H + 30) return
       const px = (a: number, b: number, w: number, h: number) => { const l = this.big(a), t = this.big(b); ctx.fillRect(x + l, y + t, this.big(a + w) - l, this.big(b + h) - t) }
-      const what = odd(s, i)
-      if (f >= 1 && !this.done.has(i)) { this.done.add(i); if (what === 'giant') this.waves.push({ i, age: 0 }) }
+      const red = giant(s, i)
+      if (f >= 1 && !this.done.has(i)) { this.done.add(i); if (red) this.waves.push({ i, age: 0 }) }
       if (f < 1) this.done.delete(i)
-      if (what === 'pulsar') {
-        // Its beam keeps turning after it is wrapped, since that is when it helps.
-        const a = this.clock * 2.2 + i
-        ctx.fillStyle = f >= 1 ? '#8fd0ff' : 'rgba(143,208,255,.55)'
-        for (let k = 3; k < 9; k++) for (const side of [1, -1]) px(Math.cos(a) * k * side, Math.sin(a) * k * side, 1, 1)
+      if (f >= 1 && (this.held ? this.big(5) >= 7 : this.cam.zoom > 2)) { let img = sheep(this.big(5), 3, 0, i % 2 ? 'l' : 'r', false); if (dark) img = dyed(img, [120, 108, 176]); img = astronaut(img, !!(i % 2)); ctx.drawImage(img, x - (img.width >> 1), y - (img.height >> 1)); return }
+      if (f >= 1 && this.held && this.cam.zoom < 0.95) {
+        // From this far on a phone there is only room for a speck of wool.
+        ctx.fillStyle = dark ? '#7d72b0' : '#dedbe6'; ctx.fillRect(x - 1, y - 1, 3, 2); ctx.fillStyle = dark ? '#3d3860' : '#8b88a4'; ctx.fillRect(x - 1, y + 1, 2, 1); ctx.fillStyle = '#332d3b'; ctx.fillRect(x + 1, y, 1, 1)
+        return
       }
-      if (f >= 1 && this.cam.zoom > 2) { let img = sheep(this.big(5), 3, 0, i % 2 ? 'l' : 'r', false); if (dark) img = dyed(img, [120, 108, 176]); img = astronaut(img, !!(i % 2)); ctx.drawImage(img, x - (img.width >> 1), y - (img.height >> 1)); return }
       if (f >= 1) {
         ctx.fillStyle = dark ? '#3d3860' : '#8b88a4'; px(-2, -1, 5, 3); px(-1, -2, 3, 5)
         ctx.fillStyle = dark ? '#7d72b0' : '#dedbe6'; px(-1, -1, 3, 2); px(-2, -1, 1, 1)
@@ -431,13 +460,13 @@ export class SpaceView implements View<Space> {
       }
       const c = STARS[Math.floor(hash(i, 8) * STARS.length)], twinkle = Math.sin(this.clock * 2 + i) > 0.6
       ctx.globalAlpha = lost(s, i) ? 0.45 : 1
-      if (what === 'giant') {
+      if (red) {
         const R = 3 + (Math.sin(this.clock * 3 + i) > 0 ? 1 : 0)
         ctx.fillStyle = 'rgba(232,80,60,.3)'; px(-R - 1, -R + 1, R * 2 + 3, R * 2 - 1); px(-R + 1, -R - 1, R * 2 - 1, R * 2 + 3)
         ctx.fillStyle = '#e8604f'; px(-3, -2, 7, 5); px(-2, -3, 5, 7); ctx.fillStyle = '#ffb27a'; px(-1, -2, 2, 2)
       }
-      ctx.fillStyle = what === 'pulsar' ? '#8fd0ff' : c
-      if (what === 'giant') { /* drawn above */ } else if (s.size === 1) {
+      ctx.fillStyle = c
+      if (red) { /* drawn above */ } else if (s.size === 1) {
         px(0, 0, 2, 2)
         if (twinkle) { px(-1, 0, 4, 1); px(0, -1, 1, 4) }
       } else {
@@ -508,7 +537,7 @@ export class SpaceView implements View<Space> {
       if (role) {
         // A flag in the color of its work.
         ctx.fillStyle = '#f7f4ea'; ctx.fillRect(x, y - this.big(9), this.big(1), this.big(9))
-        ctx.fillStyle = { loom: '#f7c531', nursery: '#8ac45f', board: '#6fb4f0' }[role]; ctx.fillRect(x + this.big(1), y - this.big(9), this.big(6), this.big(4))
+        ctx.fillStyle = { loom: '#f7c531', nursery: '#8ac45f' }[role]; ctx.fillRect(x + this.big(1), y - this.big(9), this.big(6), this.big(4))
       } else if (s.star[i] > 0) {
         ctx.fillStyle = '#2a2536'; ctx.fillRect(x - this.big(8) - 1, y + R + 2, this.big(16) + 2, this.big(1) + 2)
         ctx.fillStyle = '#f7f4ea'; ctx.fillRect(x - this.big(8), y + R + 3, this.big(16 * s.star[i]), this.big(1))

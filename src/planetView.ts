@@ -5,7 +5,7 @@ import {
 } from './planet.ts'
 import { along, route, sea, type Route } from './route.ts'
 import { coated, dog, sheep, tall as leggy } from './sprites.ts'
-import { Camera, Layer, PIXEL, daylight, fit, tint, type At, type Card, type Job, type Spot, type View } from './view.ts'
+import { handheld, Camera, Layer, PIXEL, daylight, fit, tint, type At, type Card, type Job, type Spot, type View } from './view.ts'
 
 const GROUND: Record<string, number[]> = { g: [126, 172, 92], f: [58, 110, 72], d: [214, 184, 122], i: [206, 222, 232], '.': [62, 116, 150] }
 
@@ -152,14 +152,13 @@ export class PlanetView implements View<Planet> {
   }
   load(s: Planet) { this.s = s; this.W = 0; this.pixels = null; this.herd.forget(); this.strays = []; this.mouse = null; this.chosen = -1; this.scene = ''; this.cam.reset() }
 
-  // On a tall screen the map lies on its side. cw and ch are the size of a cell along the map's own axes.
-  private get tall() { return this.H > this.W * 1.15 }
-  private px(i: number) { return this.cam.X(this.tall ? this.W - this.oy - (Math.floor(i / COLS) + 0.5) * this.ch : this.ox + ((i % COLS) + 0.5) * this.cw) }
-  private py(i: number) { return this.cam.Y(this.tall ? this.ox + ((i % COLS) + 0.5) * this.cw : this.oy + (Math.floor(i / COLS) + 0.5) * this.ch) }
+  // cw and ch are the size of a cell when the whole world fits. On a tall screen that leaves sky above and below it.
+  private px(i: number) { return this.cam.X(this.ox + ((i % COLS) + 0.5) * this.cw) }
+  private py(i: number) { return this.cam.Y(this.oy + (Math.floor(i / COLS) + 0.5) * this.ch) }
   /** Map column and row, with fractions, at a screen pixel. */
   private uv(sx: number, sy: number) {
     const [x, y] = this.cam.back(sx, sy)
-    return this.tall ? [(y - this.ox) / this.cw, (this.W - x - this.oy) / this.ch] : [(x - this.ox) / this.cw, (y - this.oy) / this.ch]
+    return [(x - this.ox) / this.cw, (y - this.oy) / this.ch]
   }
   /** Shown as a backdrop on the last night, with nothing of its own to press. */
   backdrop = false
@@ -176,7 +175,7 @@ export class PlanetView implements View<Planet> {
     if (this.settled) return
     let zoom = 1, x = this.W / 2, y = this.H / 2
     if (scene !== 'world') {
-      const [u0, u1, v0, v1] = EXTENT[c], ends = [[u0, v0], [u1, v1]].map(([u, v]) => (this.tall ? [this.W - this.oy - (v + 0.5) * this.ch, this.ox + (u + 0.5) * this.cw] : [this.ox + (u + 0.5) * this.cw, this.oy + (v + 0.5) * this.ch]))
+      const [u0, u1, v0, v1] = EXTENT[c], ends = [[u0, v0], [u1, v1]].map(([u, v]) => [this.ox + (u + 0.5) * this.cw, this.oy + (v + 0.5) * this.ch])
       x = (ends[0][0] + ends[1][0]) / 2; y = (ends[0][1] + ends[1][1]) / 2
       zoom = Math.max(1, Math.min(Math.max(2.6, 7 / this.cw), this.W / (Math.abs(ends[0][0] - ends[1][0]) + 4 * this.cw), this.H / (Math.abs(ends[0][1] - ends[1][1]) + 4 * this.cw)))
     }
@@ -211,7 +210,7 @@ export class PlanetView implements View<Planet> {
   private get wide() { return Math.max(7, Math.round(this.cw * this.cam.zoom * 1.2)) }
   private get life() { return this.wide / 7 }
   /** The same for cities. A small screen starts with a smaller drawing. */
-  private get grown() { return this.cw >= 3 ? this.life : this.cam.zoom * (this.cw * this.cam.zoom >= 3 ? 5 / 9 : 1) }
+  private get grown() { return handheld(this.W, this.H) ? Math.max(1, 0.8 * Math.sqrt(this.cam.zoom)) : this.cw >= 3 ? this.life : this.cam.zoom * (this.cw * this.cam.zoom >= 3 ? 5 / 9 : 1) }
   private city(x: number, y: number) {
     let best = -1, near = (this.touch ? 8 : 6) * Math.max(1, this.grown)
     for (const i of CITIES.keys()) { const d = Math.hypot(this.px(i) - x, this.py(i) - 2 - y); if (d < near) { near = d; best = i } }
@@ -283,11 +282,12 @@ export class PlanetView implements View<Planet> {
 
   private measure(W: number, H: number) {
     prepare(FH)
-    this.W = W; this.H = H; this.cam.size(W, H)
-    const long = this.tall ? H : W, short = this.tall ? W : H
-    this.cw = long / COLS
-    this.ch = Math.min(short / ROWS, this.cw * 1.35)
-    this.ox = 0; this.oy = (short - this.ch * ROWS) / 2
+    this.W = W; this.H = H
+    this.cw = W / COLS
+    this.ch = Math.min(H / ROWS, this.cw * 1.35)
+    this.ox = 0; this.oy = (H - this.ch * ROWS) / 2
+    this.cam.max = handheld(W, H) ? 9 : 5
+    this.cam.size(W, H, (this.ch * ROWS) / H)
     const { space } = this, g = (space.width = W, space.height = H, space.getContext('2d')!)
     g.fillStyle = '#161c3a'; g.fillRect(0, 0, W, H); g.fillStyle = '#d4daf8'
     for (let k = 0; k < W * H * 0.006; k++) g.fillRect(Math.floor(hash(k, 1) * W), Math.floor(hash(k, 2) * H), 1, 1)
@@ -339,13 +339,12 @@ export class PlanetView implements View<Planet> {
   }
   /** From close by the wool turns into sheep, here at one step of their shuffle. */
   private *paintHerd(layer: Layer, side: number, step: number): Job {
-    const { s, tall, W, H, wide } = this, spots: [number, number, number][] = [], piled = won(s, SOUTH), hop = Math.max(1, Math.round(this.life * 0.8))
+    const { s, W, H, wide } = this, spots: [number, number, number][] = [], piled = won(s, SOUTH), hop = Math.max(1, Math.round(this.life * 0.8))
     layer.clear(W, H)
     for (let c = 0; c < LAND.length; c++) {
       const x = this.px(c), y = this.py(c)
       if (s.cover[c] > 0 && x > -side * 2 && y > -side * 2 && x < W + side * 2 && y < H + side * 2) spots.push([x, y, c])
     }
-    if (tall) spots.sort((a, b) => a[1] - b[1])
     yield
     for (let i = 0; i < spots.length; i++) {
       const [x, y, c] = spots[i]
@@ -358,7 +357,7 @@ export class PlanetView implements View<Planet> {
     }
   }
   private paintWorld(ctx: CanvasRenderingContext2D) {
-    const { cam, W, H, tall } = this, side = this.cw * cam.zoom, near = side >= 4.5, u = side / F, v = (this.ch * cam.zoom) / F
+    const { cam, W, H } = this, side = this.cw * cam.zoom, near = side >= 4.5, u = side / F, v = (this.ch * cam.zoom) / F
     if (near) {
       const [x, y] = cam.back(W / 2, H / 2), at = { x, y, scale: cam.zoom }
       this.herd.update([W, H, x.toFixed(2), y.toFixed(2), cam.zoom.toFixed(3), this.changes].join(), at, (layer, step) => this.paintHerd(layer, side, step))
@@ -366,7 +365,7 @@ export class PlanetView implements View<Planet> {
     ctx.drawImage(this.space, 0, 0)
     ctx.imageSmoothingEnabled = false
     ctx.save()
-    if (tall) ctx.setTransform(0, u, -v, 0, cam.X(W - this.oy), cam.Y(this.ox)); else ctx.setTransform(u, 0, 0, v, cam.X(this.ox), cam.Y(this.oy))
+    ctx.setTransform(u, 0, 0, v, cam.X(this.ox), cam.Y(this.oy))
     ctx.drawImage(near && this.herd.up ? this.bare : this.world, 0, 0)
     ctx.restore()
     if (near && this.herd.up) { const [x, y] = cam.back(W / 2, H / 2); this.herd.draw(ctx, { x, y, scale: cam.zoom }, Math.floor(this.clock / 0.32)) }
@@ -397,7 +396,7 @@ export class PlanetView implements View<Planet> {
       // Dogs run circles round their city for as long as it stands, and never get their feet wet.
       if (guarded(i) && !fallen) for (let k = 0; k < 3; k++) {
         const a = this.clock * (has(s, 'bells') ? 0.4 : 0.9) + (k * Math.PI * 2) / 3 + i, r = beat(i, a), du = Math.cos(a) * r * this.cw * this.cam.zoom, dv = Math.sin(a) * r * this.ch * this.cam.zoom
-        const left = (this.tall ? -Math.cos(a) : -Math.sin(a)) < 0, cx = x + Math.round(this.tall ? -dv : du), cy = y + Math.round(this.tall ? du : dv)
+        const left = Math.sin(a) > 0, cx = x + Math.round(du), cy = y + Math.round(dv)
         const img = dog(Math.round(8 * this.life), Math.floor(this.clock * 8 + k) % 2, left)
         ctx.drawImage(img, cx - (img.width >> 1), cy - (img.height >> 1))
         this.dogs.push([cx, cy])
@@ -411,7 +410,7 @@ export class PlanetView implements View<Planet> {
         if (has(s, 'loom')) for (let k = 0; k < 3; k++) { const f = (this.clock * 0.4 + k / 3 + hash(i, 4)) % 1; ctx.globalAlpha = 0.6 * (1 - f); part(1 + f * 5, -9 - f * 9, 2 + f * 2, 2 + f, '#d9d6e2'); ctx.globalAlpha = 1 }
         continue
       }
-      if (!far && !under) this.gauge(i, x, y, dot)
+      if (!far && !under && !(handheld(W, H) && this.cw * this.cam.zoom < 2)) this.gauge(i, x, y, dot)
       if (this.cw * this.cam.zoom < 3) { part(-2, -2, 5, 4, '#3f4152'); part(-1, -3, 1, 4, '#a9acbf'); part(1, -2, 1, 3, '#8d90a5'); lights.push([x + -1 * z, y + -2 * z], [x + 1 * z, y + 0 * z]); continue }
       part(-4, -3, 9, 6, '#3f4152')
       part(-3, -5, 2, 7, '#8d90a5'); part(0, -6, 2, 8, '#a9acbf'); part(3, -4, 1, 6, '#8d90a5')
@@ -434,8 +433,8 @@ export class PlanetView implements View<Planet> {
       for (let n = Math.min(5, 1 + Math.floor(way.long[way.long.length - 1] / 4)); n >= 0; n--) {
         const k = (1 - v.left / v.long) * 1.25 - n * 0.05
         if (k <= 0 || k >= 1) continue
-        const p = along(way, k), left = this.tall ? p.dv > 0 : p.du < 0, off = ((n * 7) % 5 - 2) * 2 * this.life
-        const x = this.cam.X(this.tall ? this.W - this.oy - (p.v + 0.5) * this.ch : this.ox + (p.u + 0.5) * this.cw), y = this.cam.Y(this.tall ? this.ox + (p.u + 0.5) * this.cw : this.oy + (p.v + 0.5) * this.ch) + off
+        const p = along(way, k), left = p.du < 0, off = ((n * 7) % 5 - 2) * 2 * this.life
+        const x = this.cam.X(this.ox + (p.u + 0.5) * this.cw), y = this.cam.Y(this.oy + (p.v + 0.5) * this.ch) + off
         if (p.wet) { this.boat(x, y, left, this.life); continue }
         // Ashore, they walk.
         const { wide } = this, step = Math.floor(this.clock * 8 + n) % 2
@@ -447,18 +446,19 @@ export class PlanetView implements View<Planet> {
 
     if (this.backdrop) return
     // Pushes to spare, bottom left.
+    const [w, gap, up] = handheld(W, H) ? [9, 13, 20] : [13, 18, 24]
     for (let k = 0; k < MAX_PUSHES; k++) {
-      const full = Math.max(0, Math.min(1, s.pushes - k)), img = sheep(13, 3, 0, 'r', false), x = 6 + k * 18, y = H - 24
+      const full = Math.max(0, Math.min(1, s.pushes - k)), img = sheep(w, 3, 0, 'r', false), x = 6 + k * gap, y = H - up
       ctx.globalAlpha = full >= 1 ? 1 : 0.35
       ctx.drawImage(img, x, y)
       ctx.globalAlpha = 1
-      if (full < 1) dot(x, y + 12, Math.round(13 * full), 1, '#f7c531')
+      if (full < 1) dot(x, y + w - 1, Math.round(w * full), 1, '#f7c531')
     }
     if (this.mouse && s.pushes >= 1 && this.city(this.mouse.x, this.mouse.y) < 0) {
       const way = this.aim(this.mouse.x, this.mouse.y)
       if (way) {
         // The way they will take, and the corners of where they end up.
-        const cells = has(s, 'shove') ? 3 : 1, zx = (this.tall ? this.ch : this.cw) * this.cam.zoom * cells, zy = (this.tall ? this.cw : this.ch) * this.cam.zoom * cells, w = Math.max(5, zx), h = Math.max(5, zy)
+        const cells = has(s, 'shove') ? 3 : 1, zx = this.cw * this.cam.zoom * cells, zy = this.ch * this.cam.zoom * cells, w = Math.max(5, zx), h = Math.max(5, zy)
         const n = Math.max(1, Math.round(this.life * 0.6)), c = way[way.length - 1], l = Math.round(this.px(c) - w / 2), r = Math.round(this.px(c) + w / 2), t = Math.round(this.py(c) - h / 2), b = Math.round(this.py(c) + h / 2), a = Math.max(n + 1, Math.round(Math.min(w, h) * 0.3))
         for (const i of way.slice(0, -1)) dot(this.px(i) - n / 2, this.py(i) - n / 2, n, n, '#fff')
         for (const x of [l - n, r]) for (const y of [t - n, b]) {
@@ -480,7 +480,7 @@ export class PlanetView implements View<Planet> {
     for (const [a, b] of BORDERS) {
       if (s.opened.includes(CONT[a]) === s.opened.includes(CONT[b])) continue
       const ax = this.px(a), ay = this.py(a), bx = this.px(b), by = this.py(b), x = Math.round((ax + bx) / 2), y = Math.round((ay + by) / 2), up = Math.abs(ax - bx) > Math.abs(ay - by)
-      const long = Math.round((up ? (this.tall ? this.cw : this.ch) : (this.tall ? this.ch : this.cw)) * this.cam.zoom)
+      const long = Math.round((up ? this.ch : this.cw) * this.cam.zoom)
       if (up) { dot(x, y - long / 2, z, long, '#e0ac6a'); dot(x - z, y - long / 2, z * 3, z, '#8c5a34') }
       else { dot(x - long / 2, y - z * 2, long, z, '#e0ac6a'); dot(x - long / 2, y, long, z, '#c98f4e'); dot(x - long / 2, y - z * 3, z, z * 5, '#8c5a34') }
     }

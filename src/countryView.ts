@@ -3,7 +3,7 @@ import { fill, fmt, has, hash, noise, per, type Row } from './act.ts'
 import { CAPS, CART_SECONDS, NAMES, NEXT, SEATS, TOTAL, WORKS, build, buildLeft, cheeseIn, country, countyAt, lambsIn, load, movingIn, onSale, sell, strength, woolIn, type Country, type Work } from './country.ts'
 import { icon } from './icons.ts'
 import { building, dyed, person, sheep, tree, WINDOWS } from './sprites.ts'
-import { PIXEL, Slow, daylight, fit, strips, tint, type Job, type Card, type Spot, type View } from './view.ts'
+import { handheld, PIXEL, Slow, daylight, fit, strips, tint, type Job, type Card, type Spot, type View } from './view.ts'
 
 /** What comes out of the dye works. */
 const DYES: [number, number, number][] = [[238, 120, 108], [122, 160, 232], [246, 208, 92], [150, 206, 122]]
@@ -99,8 +99,10 @@ export class CountryView implements View<Country> {
     const u = (px - this.ox) / this.scale, v = (py - this.oy) / this.scale
     return this.tall ? gridAt(v, -u) : gridAt(u, v)
   }
-  /** The size on screen of something that is `n` pixels wide on the whole map. All of it grows with the land. */
-  private big(n: number) { return Math.round(n * this.cam.zoom) }
+  /** A phone, where the whole country is too small to play on. */
+  private get small() { return handheld(this.W, this.H) }
+  /** The size on screen of something that is `n` pixels wide on the whole map. It grows with the land, but on a phone more slowly, so that zooming in makes room. */
+  private big(n: number) { return Math.round(n * (this.small ? 0.75 * this.cam.zoom ** 0.6 : this.cam.zoom)) }
   /** Scale at which the whole country fits. */
   private get whole() { return this.tall ? Math.min((this.W - 8) / 2.05, (this.H - 16) / 3.3) : Math.min((this.W - 16) / 3.3, (this.H - 16) / 2.05) }
 
@@ -114,7 +116,7 @@ export class CountryView implements View<Country> {
         const u = this.tall ? -y : x, v = this.tall ? x : y
         u0 = Math.min(u0, u); u1 = Math.max(u1, u); v0 = Math.min(v0, v); v1 = Math.max(v1, v)
       })
-      const zoom = Math.max(1, Math.min(3, Math.min(this.W / (u1 - u0 + 0.5), this.H / (v1 - v0 + 0.55)) / this.whole))
+      const zoom = Math.max(this.small ? 2 : 1, Math.min(3, Math.min(this.W / (u1 - u0 + 0.5), this.H / (v1 - v0 + 0.55)) / this.whole))
       const k = cam.zoom ? 1 - Math.exp(-dt * 3) : 1
       cam.zoom = Math.abs(cam.zoom / zoom - 1) < 0.004 ? zoom : cam.zoom + (zoom - cam.zoom) * k
       cam.u += ((u0 + u1) / 2 - cam.u) * k; cam.v += ((v0 + v1) / 2 - cam.v) * k
@@ -315,7 +317,7 @@ export class CountryView implements View<Country> {
       pick(this.chosen, '#ffffff')
     }
 
-    const w = this.big(Math.max(5, this.whole * 0.052)), house = this.big(Math.max(8, this.whole * 0.1)), shop = this.big(has(s, 'grand') ? 19 : 16)
+    const w = this.small ? Math.round(5 * this.cam.zoom ** 0.75) : this.big(Math.max(5, this.whole * 0.052)), house = this.big(Math.max(8, this.whole * 0.1)), shop = this.big(has(s, 'grand') ? 19 : 16)
     const t = country.sheep(s) / TOTAL
     const dusk = s.day === 2 ? 0.45 + 0.55 * t ** 0.3 : 0.6
     const lit: [number, number][] = [], items: Item[] = []

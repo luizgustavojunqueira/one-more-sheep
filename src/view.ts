@@ -3,7 +3,7 @@ import type { Row } from './act.ts'
 export const PIXEL = 3 // screen pixels per drawn pixel
 
 /** Where a sign stands, in screen pixels, and which side of that point it should lean to. */
-export interface Spot { x: number; y: number; dx: number; dy: number }
+export interface Spot { x: number; y: number; dx: number; dy: number; adrift?: boolean }
 
 /** What a place on the map has to say, and what can be made of it. */
 export interface Choice { icon: string; name: string; note: string; on: boolean; off?: boolean; act: () => void }
@@ -121,6 +121,9 @@ export function* strips(g: CanvasRenderingContext2D, row: (px: Uint8ClampedArray
   }
 }
 
+/** A phone held upright: maps start closer, and what stands on them is drawn smaller. */
+export const handheld = (W: number, H: number) => W < 300 && H > W * 1.15
+
 /** Where the player is looking on a map that fills the screen at its widest. */
 export class Camera {
   zoom = 1
@@ -128,10 +131,13 @@ export class Camera {
   private v = 0
   W = 0
   H = 0
-  private max: number
+  max: number
+  min = 1
+  private fills = 1 // how much of the screen's height the map takes at zoom 1
+  private wide = 1 // and of its width
   constructor(max: number) { this.max = max }
   reset() { this.zoom = 1; this.u = this.v = 0 }
-  size(W: number, H: number) { this.W = W; this.H = H; this.settle() }
+  size(W: number, H: number, fills = 1, wide = 1) { this.W = W; this.H = H; this.fills = fills; this.wide = wide; this.settle() }
   X(x: number) { return this.W / 2 + (x - this.W / 2 - this.u) * this.zoom }
   Y(y: number) { return this.H / 2 + (y - this.H / 2 - this.v) * this.zoom }
   /** From the screen back to the map. */
@@ -149,13 +155,13 @@ export class Camera {
   /** Whatever is under the fingers stays under them. */
   by(k: number, x: number, y: number) {
     const [a, b] = this.back(x / PIXEL, y / PIXEL)
-    this.zoom = Math.max(1, Math.min(this.max, this.zoom * k))
+    this.zoom = Math.max(this.min, Math.min(this.max, this.zoom * k))
     const [c, d] = this.back(x / PIXEL, y / PIXEL)
     this.u += a - c; this.v += b - d
     this.settle()
   }
   private settle() {
-    const mu = (this.W / 2) * (1 - 1 / this.zoom), mv = (this.H / 2) * (1 - 1 / this.zoom)
+    const mu = Math.max(0, (this.W / 2) * (this.wide - 1 / this.zoom)), mv = Math.max(0, (this.H / 2) * (this.fills - 1 / this.zoom))
     this.u = Math.max(-mu, Math.min(mu, this.u)); this.v = Math.max(-mv, Math.min(mv, this.v))
   }
 }

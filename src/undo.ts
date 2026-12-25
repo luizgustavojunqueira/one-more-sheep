@@ -111,14 +111,14 @@ function tick(s: Undo, dt: number) {
 
 const FORK: Upgrade[] = [
   { id: 'nod', name: 'Nodding off', effect: 'Every two seconds some fall asleep on their own', wool: 260, at: 1, not: 'cradle' },
-  { id: 'cradle', name: 'Cradle', effect: 'Every hush reaches one step further', wool: 260, at: 1, not: 'nod' },
+  { id: 'cradle', name: 'Cradle', effect: 'Sleep spreads one step further', wool: 260, at: 1, not: 'nod' },
 ]
 function offers(s: Undo): Offer<Undo>[] {
   // Nothing is left to buy at the end.
   if (s.layer >= LAST) return []
   const list: Offer<Undo>[] = []
   if (s.yawn < 8) list.push({ id: 'yawn', name: 'Yawn', effect: 'Each sleeper takes more of those around along', wool: Math.round(30 * 2.2 ** s.yawn), cheese: 0, buy: (s) => { s.yawn++ } })
-  if (s.voice < 5) list.push({ id: 'hush', name: 'Soft voice', effect: 'You can hush them more often', wool: Math.round(40 * 2.5 ** s.voice), cheese: 0, buy: (s) => { s.voice++ } })
+  if (s.voice < 5) list.push({ id: 'hush', name: 'Soft voice', effect: 'You can put them to sleep more often', wool: Math.round(40 * 2.5 ** s.voice), cheese: 0, buy: (s) => { s.voice++ } })
   if (s.lids < 6 && !pact('hole')) list.push({ id: 'drift', name: 'Heavy eyelids', effect: 'They wake up less easily', wool: Math.round(45 * 2.4 ** s.lids), cheese: 0, buy: (s) => { s.lids++ } })
   list.push(...upgradeOffers(s, FORK, s.layer))
   return list
@@ -139,7 +139,7 @@ export const undo: Act<Undo> = {
   },
   gauge(id) {
     if (id === 'yawn') return ['Each one takes along', (s) => follow(s) * 100, (n) => `${Math.round(n)}%`]
-    if (id === 'hush') return ['Wait between hushes', (s) => hushEvery(s), secs]
+    if (id === 'hush') return ['Each moon is back in', (s) => hushEvery(s), secs]
     if (id === 'drift') return ['How easily they wake', (s) => 100 * 0.65 ** s.lids, (n) => `${Math.round(n)}%`]
     return null
   },

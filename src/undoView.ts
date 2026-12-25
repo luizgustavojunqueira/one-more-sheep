@@ -15,7 +15,7 @@ import { PIXEL, tint, type View } from './view.ts'
 interface Maps { farm: FarmView; country: CountryView; planet: PlanetView; space: SpaceView }
 
 export class UndoView implements View<Undo> {
-  hint = 'Hush them'
+  hint = 'Put them to sleep'
   private s!: Undo
   private canvas: HTMLCanvasElement
   private maps: Maps
@@ -103,7 +103,7 @@ export class UndoView implements View<Undo> {
     const { mouse: m, s } = this
     if (!m || s.time > 60) return null
     const i = this.node(m.x, m.y)
-    return i < 0 ? null : { rows: [fill('A click hushes them, and those around may fall asleep too', {})] as Row[], x: m.x * PIXEL, y: (m.y - 6) * PIXEL }
+    return i < 0 ? null : { rows: [fill('A click puts them to sleep, and those around may fall asleep too', {})] as Row[], x: m.x * PIXEL, y: (m.y - 6) * PIXEL }
   }
 
   frame(dt: number) {

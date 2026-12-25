@@ -1,7 +1,7 @@
 import { fill, fmt, has, hash, type Row } from './act.ts'
 import { FALL_SECONDS, TOO_MUCH, birthEvery, heaviest, matches, shy, merge, pairs, room, type Dream, type Ewe } from './dream.ts'
 import { building, hollow, sheep } from './sprites.ts'
-import { PIXEL, Slow, fit, strips, type Job, type Spot, type View } from './view.ts'
+import { handheld, PIXEL, Slow, fit, strips, type Job, type Spot, type View } from './view.ts'
 
 // One color for each size, so a pair can be told at a glance.
 const HUES = ['#6f8fe8', '#5fc6c0', '#8ad06a', '#f0d060', '#f09a4c', '#e8604f', '#e56aa8', '#a873e0', '#5a6cf0', '#4ad0f0', '#7af0a0', '#fff07a', '#ff9f6a', '#ff6a8a', '#b98a5a', '#ffffff']
@@ -32,10 +32,12 @@ export class DreamView implements View<Dream> {
   load(s: Dream) { this.s = s; this.ground.forget(); this.held = null; this.mouse = null; this.seen.clear(); this.pop.clear(); for (const e of s.flock) e.held = false }
 
   private get land() {
+    // A phone gives the field all it has.
+    if (handheld(this.W, this.H)) { const w = this.W - 10, h = Math.min(this.H - 46, w * 1.45); return { x: 5, y: Math.round((this.H - h) / 2) - 1, w, h } }
     const w = Math.min(this.W - 20, this.H * 1.25), h = Math.min(this.H - 70, w * 1.1)
     return { x: (this.W - w) / 2, y: (this.H - h) / 2 + 12, w, h }
   }
-  private size(level: number) { return Math.round(Math.min(this.land.w, this.land.h * 1.2) * (0.085 + Math.min(level, 24) * 0.0105)) }
+  private size(level: number) { return Math.round(Math.min(this.land.w, this.land.h * 1.2) * (0.085 + Math.min(level, 24) * 0.0105) * (handheld(this.W, this.H) ? 1.2 : 1)) }
   private at(e: Ewe) { const l = this.land; return { x: l.x + e.x * l.w, y: l.y + e.y * l.h } }
   private under(x: number, y: number, not?: Ewe) {
     let best: Ewe | null = null, near = Infinity
@@ -249,9 +251,10 @@ export class DreamView implements View<Dream> {
     if (!s.broken) {
       const full = s.flock.length >= room(s)
       ctx.globalAlpha = full ? 0.2 : 0.45
-      ctx.drawImage(sheep(14, 3, 0, 'r', false), 8, H - 26)
+      const [w, up] = handheld(W, H) ? [9, 21] : [14, 26]
+      ctx.drawImage(sheep(w, 3, 0, 'r', false), 8, H - up)
       ctx.globalAlpha = 1
-      if (!full) { ctx.fillStyle = '#f7c531'; ctx.fillRect(8, H - 13, Math.round(13 * Math.max(0, Math.min(1, 1 - s.due / birthEvery(s)))), 1) }
+      if (!full) { ctx.fillStyle = '#f7c531'; ctx.fillRect(8, H - up + w - 1, Math.round((w - 1) * Math.max(0, Math.min(1, 1 - s.due / birthEvery(s)))), 1) }
     }
     // The deeper the sleep, the more it shows.
     if (!s.broken) for (let k = 0; k < Math.min(7, s.deeper); k++) {
