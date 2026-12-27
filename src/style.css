@@ -181,21 +181,31 @@ body.falling #bar, body.falling #line { transform: translateY(-50vh) rotate(25de
   #exit { min-width: 0; height: 60px; margin: 0; background: var(--lift); justify-content: center; padding: 0 9px; font-size: 30px; }
 
   #shop { display: none; }
-  #shop.open { position: absolute; left: 0; right: 0; bottom: 100%; z-index: 2; display: flex; flex-direction: column; justify-content: flex-start; max-height: min(52dvh, calc(100dvh - 190px)); padding: 6px 0; overflow: hidden auto; background: var(--ink); box-shadow: 0 -3px var(--lift); }
-  #shop.more { mask-image: none; }
-  #shop button { width: 100%; min-height: 66px; padding: 9px 15px; grid-template-columns: 48px minmax(0, 1fr) auto; justify-items: start; align-items: center; gap: 12px; text-align: left; }
-  #shop button div { display: grid; gap: 3px; font-size: 21px; color: var(--dim); }
-  #shop button div p:first-child { font-size: 24px; color: var(--fleece); }
-  #shop button div p b { margin-left: 9px; color: var(--fleece); }
-  #shop button > span { font-size: 24px; }
-  #shop [data-have]::after { content: none; }
-  #shop .either, #shop .other { width: auto; margin: 0 6px; padding: 12px 9px; box-shadow: inset 3px 0 var(--dim), inset -3px 0 var(--dim), inset 0 3px var(--dim); }
-  #shop .either { margin-top: 6px; }
-  #shop .other { margin-bottom: 6px; box-shadow: inset 3px 0 var(--dim), inset -3px 0 var(--dim), inset 0 -3px var(--dim); }
-  #shop .other::before { left: 50%; top: 0; }
 }
 #shop:not(.open) button div { display: none; }
-@media (min-width: 901px) { #store, #shop button div { display: none; } }
+/* The list of upgrades, each with all there is to say about it. */
+#shop.open { position: absolute; left: 0; right: 0; bottom: 100%; z-index: 2; display: flex; flex-direction: column; justify-content: flex-start; max-height: min(52dvh, calc(100dvh - 190px)); padding: 6px 0; overflow: hidden auto; background: var(--ink); box-shadow: 0 -3px var(--lift); }
+#shop.open.more { mask-image: none; }
+#shop.open button { width: 100%; min-height: 66px; padding: 9px 15px; grid-template-columns: 48px minmax(0, 1fr) auto; justify-items: start; align-items: center; gap: 12px; text-align: left; }
+#shop.open button div { display: grid; gap: 3px; font-size: 21px; color: var(--dim); }
+#shop.open button div p:first-child { font-size: 24px; color: var(--fleece); }
+#shop.open button div p b { margin-left: 9px; color: var(--fleece); }
+#shop.open button > span { font-size: 24px; }
+#shop.open [data-have]::after { content: none; }
+#shop.open .either, #shop.open .other { width: auto; margin: 0 6px; padding: 12px 9px; box-shadow: inset 3px 0 var(--dim), inset -3px 0 var(--dim), inset 0 3px var(--dim); }
+#shop.open .either { margin-top: 6px; }
+#shop.open .other { margin-bottom: 6px; box-shadow: inset 3px 0 var(--dim), inset -3px 0 var(--dim), inset 0 -3px var(--dim); }
+#shop.open .other::before { left: 50%; top: 0; }
+@media (min-width: 901px) {
+  #store { flex: none; height: 60px; padding: 0 18px; background: var(--lift); font-size: 27px; }
+  #store:hover { background: #4d4560; }
+  #store:disabled { background: none; color: var(--dim); cursor: default; }
+  #store small { display: none; }
+  /* The bar stays where it is while its middle is up in the list. */
+  #shop.open { left: auto; right: 12px; bottom: calc(100% + 12px); width: 630px; max-height: calc(100dvh - 130px); box-shadow: 0 0 0 3px var(--lift); }
+  #shop.open ~ #store { margin-left: auto; }
+  #shop.open ~ #corner { margin-left: 0; }
+}
 body.still #morning, body.still #asleep { animation: none; }
 @media (prefers-reduced-motion: reduce) { #morning, #asleep, #signs canvas { animation: none; } }
 

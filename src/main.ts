@@ -340,7 +340,7 @@ const lines = (rows: Row[]) => rows.map((r) => {
 })
 function paintTip() {
   // In the list everything is already said.
-  const listed = narrow() && !!pointed?.closest('#shop'), on = !listed && pointed?.isConnected && pointed.offsetParent ? pointed : null, map = on ? null : view().look?.()
+  const listed = listing() && !!pointed?.closest('#shop'), on = !listed && pointed?.isConnected && pointed.offsetParent ? pointed : null, map = on ? null : view().look?.()
   const tip = $('tip'), rows = on ? tipFor(on.dataset.tip!) : map?.rows ?? []
   tip.hidden = !rows.length
   if (!rows.length) { tipKey = ''; return }
@@ -358,7 +358,7 @@ function paintTip() {
 }
 /** Pointing at one of two choices strikes out the one that would be lost. */
 function strike() {
-  for (const el of tiles.values()) el.classList.toggle('lost', !narrow() && !!el.dataset.rival && pointed?.dataset.tip === el.dataset.rival)
+  for (const el of tiles.values()) el.classList.toggle('lost', !listing() && !!el.dataset.rival && pointed?.dataset.tip === el.dataset.rival)
 }
 function explain(el: HTMLElement, id: string) {
   el.dataset.tip = id
@@ -379,8 +379,8 @@ const byMouse = (e: MouseEvent) => (e as PointerEvent).pointerType === 'mouse'
 /** With a mouse a click buys. By touch the first tap explains and the second one buys, except in the list, where everything is said. */
 function pressTile(id: string, el: HTMLElement, e: MouseEvent) {
   const o = offer(id)
-  if (o && (narrow() ? !o.full && !o.wait && !affordable(act(), game.s, o) : short(o) && byMouse(e))) lacking(o, el)
-  if ((e as PointerEvent).pointerType === 'touch' && !narrow() && armed !== id) armed = id
+  if (o && (listing() ? !o.full && !o.wait && !affordable(act(), game.s, o) : short(o) && byMouse(e))) lacking(o, el)
+  if ((e as PointerEvent).pointerType === 'touch' && !listing() && armed !== id) armed = id
   else purchase(id)
 }
 /** With a mouse the sign shows its card on hover, and a click on it buys. By touch or keyboard it opens the card. */
@@ -434,8 +434,9 @@ function sync(box: HTMLElement, pool: Map<string, HTMLButtonElement>, list: Offe
 const tiles = new Map<string, HTMLButtonElement>(), signs = new Map<string, HTMLButtonElement>()
 const make = (tag: string, text = '') => { const el = document.createElement(tag); el.textContent = text; return el }
 
-/** On a narrow screen the shop is a list behind a button, which says whether it is worth opening. */
+/** On a narrow screen the shop is a list behind a button, which says whether it is worth opening. On a wide one the bar sells as well, and the list explains it all. */
 const narrow = () => innerWidth <= 900
+const listing = () => $('shop').classList.contains('open')
 let retell = 0
 function openStore(on: boolean) {
   $('shop').classList.toggle('open', on)
@@ -444,13 +445,13 @@ function openStore(on: boolean) {
   if (on) { openMenu(false); openCard(null); $('shop').scrollTop = 0; paint() }
 }
 function paintStore(list: Offer<any>[]) {
-  const box = $('store') as HTMLButtonElement, ready = list.some((o) => affordable(act(), game.s, o)), open = $('shop').classList.contains('open')
+  const box = $('store') as HTMLButtonElement, ready = list.some((o) => affordable(act(), game.s, o)), open = listing()
   const put = (tag: string, text: string) => { const el = box.querySelector(tag)!; if (el.textContent !== text) el.textContent = text }
   put('b', t('Upgrades')); put('small', list.length ? String(list.length) : '')
   box.classList.toggle('can', ready)
   box.disabled = !list.length
   if (!open) return
-  if (!tiles.size || !narrow()) { openStore(false); return }
+  if (!tiles.size) { openStore(false); return }
   // What each one does, told a few times a second.
   if (performance.now() < retell) return
   retell = performance.now() + 400
@@ -653,7 +654,7 @@ $('exit').onclick = async () => {
     return
   }
   sleep(true)
-  if (game.day === 1 && game.s.time <= 15 * 60) life.early = true
+  if (game.day === 1 && game.s.time <= 17 * 60) life.early = true
   save()
   if (midway(game)) await another()
   const { day, path: way } = await night(game.day, Math.round(act().sheep(game.s)))
@@ -760,7 +761,7 @@ const point = (type: 'move' | 'down' | 'up' | 'leave') => (e: PointerEvent) => {
 }
 // With something open, a press outside of it only closes it. Nothing underneath hears about it, though the map can still be dragged.
 let closing = false
-const opened = (e: PointerEvent) => (!!chosen && !$('card').classList.contains('peek')) || $('shop').classList.contains('open') || !$('menu').hidden ||
+const opened = (e: PointerEvent) => (!!chosen && !$('card').classList.contains('peek')) || listing() || !$('menu').hidden ||
   (e.pointerType !== 'mouse' && !!pointed && !pointed.contains(e.target as Node))
 $('view').addEventListener('pointerdown', (e) => {
   if (!e.isPrimary) return
@@ -797,7 +798,7 @@ canvas.addEventListener('wheel', (e) => {
   const r = canvas.getBoundingClientRect()
   view().zoom!(Math.exp(-e.deltaY * 0.0015), e.clientX - r.left, e.clientY - r.top)
 }, { passive: false })
-canvas.addEventListener('pointerdown', (e) => { if (mute(e)) return; canvas.setPointerCapture(e.pointerId); drag(e, 'down'); point('down')(e) })
+canvas.addEventListener('pointerdown', (e) => { if (mute(e)) return; canvas.setPointerCapture(e.pointerId); drag(e, 'down'); if (!closing || e.pointerType === 'mouse') point('down')(e) })
 canvas.addEventListener('pointerup', (e) => { if (mute(e)) return; drag(e, 'up'); point('up')(e) })
 canvas.addEventListener('pointercancel', (e) => { drag(e, 'up'); point('up')(e) })
 canvas.addEventListener('pointerleave', point('leave'))
@@ -821,7 +822,7 @@ $('gear').onclick = () => openMenu($('menu').hidden === true)
 explain($('gear'), 'gear')
 for (const id of ['wool', 'sheep', 'cheese']) explain($(`${id}Stat`), id)
 explain($('way'), 'way')
-$('store').onclick = () => openStore(!$('shop').classList.contains('open'))
+$('store').onclick = () => openStore(!listing())
 {
   const c = $('way').querySelector('canvas')!, img = sheep(narrow() ? 9 : 13, 3, 0, 'r', false)
   c.width = img.width; c.height = img.height; c.style.width = `${img.width * 3}px`
@@ -830,7 +831,7 @@ $('store').onclick = () => openStore(!$('shop').classList.contains('open'))
 addEventListener('pointerdown', (e) => {
   if (pointed && !pointed.contains(e.target as Node)) { pointed = null; armed = ''; paintTip() }
   if (!(e.target as HTMLElement).closest('#menu, #corner')) openMenu(false)
-  if ($('shop').classList.contains('open') && !(e.target as HTMLElement).closest('#shop, #store')) openStore(false)
+  if (listing() && !(e.target as HTMLElement).closest('#shop, #store')) openStore(false)
 })
 addEventListener('keydown', (e) => { if (e.key === 'Escape') { openStore(false); openMenu(false); openCard(null) } })
 

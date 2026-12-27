@@ -303,7 +303,7 @@ export const PT: Record<string, string> = {
   'Sheep leap by themselves every few seconds, and have lambs on the way: two land for each one that leaves': 'As ovelhas saltam sozinhas a cada poucos segundos e têm cordeiros no caminho: pousam duas pra cada uma que sai',
   'Threads tie wrapped galaxies together. Wool sells for triple, and sheep walk along them to the next': 'Fios ligam as galáxias cobertas. A lã vale o triplo, e as ovelhas andam por eles até a próxima',
   'Fill the first day without a shepherd': 'Encha o primeiro dia sem nenhum pastor',
-  'Go to bed within 15 minutes on the first day': 'Vá dormir em até 15 minutos no primeiro dia',
+  'Go to bed within 17 minutes on the first day': 'Vá dormir em até 17 minutos no primeiro dia',
   'Half of one': 'Meia ovelha',
   'Cut every sheep in two': 'Corte todas as ovelhas ao meio',
   'Just the one': 'Uma só',

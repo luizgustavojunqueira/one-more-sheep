@@ -3,8 +3,8 @@ import { fmt, has, per, upgradeOffers, type Act, type Offer, type Upgrade, secs 
 
 export const GOAL = 1000
 /** The first day is short: it ends when the sixth field is full, after a quarter of an hour, and the night brings the choice of path. */
-const FIRST = 6
-export const FIRST_NIGHT = 95 // sheep to count when it ends
+const FIRST = 7
+export const FIRST_NIGHT = 155 // sheep to count when it ends
 export const goal = (s: Farm) => (s.day === 1 ? FIELDS[FIRST - 1].cap : GOAL)
 export const RIPE_SECONDS = 120
 export const RIPE_VALUE = 3

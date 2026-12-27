@@ -150,7 +150,7 @@ export class PlanetView implements View<Planet> {
     this.ctx = canvas.getContext('2d')!
     this.onMove = onMove
   }
-  load(s: Planet) { this.s = s; this.W = 0; this.pixels = null; this.herd.forget(); this.strays = []; this.guides.clear(); this.mouse = null; this.chosen = -1; this.scene = ''; this.cam.reset() }
+  load(s: Planet) { this.s = s; this.W = 0; this.pixels = null; this.herd.forget(); this.strays = []; this.guides.clear(); this.mouse = this.finger = this.sent = null; this.chosen = -1; this.scene = ''; this.cam.reset() }
 
   // cw and ch are the size of a cell when the whole world fits. On a tall screen that leaves sky above and below it.
   private px(i: number) { return this.cam.X(this.ox + ((i % COLS) + 0.5) * this.cw) }
@@ -164,8 +164,8 @@ export class PlanetView implements View<Planet> {
   up: number[] | null = null
   whereIs(i: number): [number, number] { return [this.px(i), this.py(i)] }
   nodeAt(x: number, y: number) { return this.under(x, y) }
-  pan(dx: number, dy: number) { this.settled = true; this.cam.pan(dx, dy) }
-  zoom(by: number, x: number, y: number) { this.settled = true; this.cam.by(by, x, y) }
+  pan(dx: number, dy: number) { this.settled = true; this.finger = null; this.cam.pan(dx, dy) }
+  zoom(by: number, x: number, y: number) { this.settled = true; this.finger = null; this.cam.by(by, x, y) }
   private scene = ''
   private settled = false
   /** Looks at the continent being fought over, and at the whole world when there is something to choose. It lets go once the player moves the map. */
@@ -182,6 +182,10 @@ export class PlanetView implements View<Planet> {
     this.settled = cam.towards(zoom, x, y, first ? 1 : 1 - Math.exp(-dt * 2.5))
   }
 
+  /** A finger that is down and has not moved the map: letting go would push the flock there. */
+  private finger: { x: number; y: number } | null = null
+  /** The last push sent by touch, marked until it arrives. */
+  private sent: { way: number[]; move: Planet['moves'][number] } | null = null
   /** Where a push from this point of the screen would take the flock, or null. */
   private aim(x: number, y: number) {
     const { way, s } = this, cell = this.under(x, y)
@@ -205,6 +209,7 @@ export class PlanetView implements View<Planet> {
     if (type === 'leave') { this.mouse = null; return }
     this.touch = touch
     this.mouse = touch ? null : { x: x / PIXEL, y: y / PIXEL }
+    if (type === 'down' || type === 'up') this.finger = touch && type === 'down' && this.chosen < 0 ? { x: x / PIXEL, y: y / PIXEL } : null
   }
   /** How wide a sheep is. Everything that lives on the map is sized against it, at any zoom. */
   private get wide() { return Math.max(7, Math.round(this.cw * this.cam.zoom * 1.2)) }
@@ -225,7 +230,11 @@ export class PlanetView implements View<Planet> {
     }
     const way = this.aim(x / PIXEL, y / PIXEL)
     this.way.cell = -1
-    if (way) this.onMove(push(s, way[way.length - 1]))
+    if (way) {
+      const ok = push(s, way[way.length - 1])
+      this.onMove(ok)
+      this.sent = ok && this.touch ? { way, move: s.moves[s.moves.length - 1] } : null
+    }
     return null
   }
   choose(id: string | null) { this.chosen = id ? Number(id.slice(4)) : -1 }
@@ -480,17 +489,17 @@ export class PlanetView implements View<Planet> {
       ctx.globalAlpha = 1
       if (full < 1) dot(x, y + w - 1, Math.round(w * full), 1, '#f7c531')
     }
-    if (this.mouse && s.pushes >= 1 && this.city(this.mouse.x, this.mouse.y) < 0) {
-      const way = this.aim(this.mouse.x, this.mouse.y)
-      if (way) {
-        // The way they will take, and the corners of where they end up.
-        const cells = has(s, 'shove') ? 3 : 1, zx = this.cw * this.cam.zoom * cells, zy = this.ch * this.cam.zoom * cells, w = Math.max(5, zx), h = Math.max(5, zy)
-        const n = Math.max(1, Math.round(this.life * 0.6)), c = way[way.length - 1], l = Math.round(this.px(c) - w / 2), r = Math.round(this.px(c) + w / 2), t = Math.round(this.py(c) - h / 2), b = Math.round(this.py(c) + h / 2), a = Math.max(n + 1, Math.round(Math.min(w, h) * 0.3))
-        for (const i of way.slice(0, -1)) dot(this.px(i) - n / 2, this.py(i) - n / 2, n, n, '#fff')
-        for (const x of [l - n, r]) for (const y of [t - n, b]) {
-          dot(x < l ? x : r + n - a, y, a, n, '#fff'); dot(x, y < t ? y : b + n - a, n, a, '#fff')
-        }
-      }
+    const at = this.mouse ?? this.finger, way = at && s.pushes >= 1 && this.city(at.x, at.y) < 0 ? this.aim(at.x, at.y) : null
+    if (this.sent && !s.moves.includes(this.sent.move)) this.sent = null
+    if (way) this.bound(way, dot); else if (this.sent) this.bound(this.sent.way, dot)
+  }
+  /** The way they will take, and the corners of where they end up. */
+  private bound(way: number[], dot: (x: number, y: number, w: number, h: number, c: string) => void) {
+    const cells = has(this.s, 'shove') ? 3 : 1, w = Math.max(5, this.cw * this.cam.zoom * cells), h = Math.max(5, this.ch * this.cam.zoom * cells)
+    const n = Math.max(1, Math.round(this.life * 0.6)), c = way[way.length - 1], l = Math.round(this.px(c) - w / 2), r = Math.round(this.px(c) + w / 2), t = Math.round(this.py(c) - h / 2), b = Math.round(this.py(c) + h / 2), a = Math.max(n + 1, Math.round(Math.min(w, h) * 0.3))
+    for (const i of way.slice(0, -1)) dot(this.px(i) - n / 2, this.py(i) - n / 2, n, n, '#fff')
+    for (const x of [l - n, r]) for (const y of [t - n, b]) {
+      dot(x < l ? x : r + n - a, y, a, n, '#fff'); dot(x, y < t ? y : b + n - a, n, a, '#fff')
     }
   }
 
