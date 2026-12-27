@@ -1,11 +1,13 @@
 // The first act. No DOM in here, so the simulator plays the same game the browser does.
 import { fmt, has, per, upgradeOffers, type Act, type Offer, type Upgrade, secs } from './act.ts'
 
-export const GOAL = 1000
-/** The first day is short: it ends when the sixth field is full, after a quarter of an hour, and the night brings the choice of path. */
-const FIRST = 7
-export const FIRST_NIGHT = 155 // sheep to count when it ends
-export const goal = (s: Farm) => (s.day === 1 ? FIELDS[FIRST - 1].cap : GOAL)
+export const FIRST_NIGHT = 1000 // sheep to count when the first day ends
+/** How many fields there are to buy. The second day goes on past the village. */
+const LAND = [11, 16, 11]
+const fields = (s: Farm) => LAND[s.day - 1] ?? 11
+export const goal = (s: Farm) => FIELDS[fields(s) - 1].cap
+/** As many coats as are kept one by one. In a larger flock each of them, and each sheep on the screen, stands for several. */
+export const HERD = 1000
 export const RIPE_SECONDS = 120
 export const RIPE_VALUE = 3
 const WHEEL_SECONDS = 10
@@ -17,7 +19,7 @@ export interface Farm {
   time: number
   wool: number
   flock: number
-  coats: number[] // one entry per sheep, 0 shorn to 1 full, and up to 3 for merinos
+  coats: number[] // one entry per sheep up to HERD, 0 shorn to 1 full, and up to 3 for merinos
   fields: number
   shepherds: number
   bought: number
@@ -50,6 +52,11 @@ export const FIELDS: Field[] = [
   { name: 'The churchyard', cap: 400, wool: 2900, cheese: 350 },
   { name: 'The school', cap: 640, wool: 4800, cheese: 600 },
   { name: 'The village', cap: 1000, wool: 8000, cheese: 1000 },
+  { name: 'The football ground', cap: 1600, wool: 13500, cheese: 1700 },
+  { name: 'The station', cap: 2500, wool: 22500, cheese: 2800 },
+  { name: 'The hospital', cap: 4000, wool: 38000, cheese: 4600 },
+  { name: 'The airfield', cap: 6300, wool: 63000, cheese: 7500 },
+  { name: 'The next village', cap: 10000, wool: 105000, cheese: 12000 },
 ]
 
 /** What there is to say about each place, on the first, second and third day. */
@@ -59,6 +66,12 @@ const LINES: Record<string, string[]> = {
   'The churchyard': ['The sheep keep off one of the graves.', 'There is one more grave than yesterday.', 'The graves are numbered now.'],
   'The school': ['The bell still rings at three.', 'The bell rang once and stopped.', 'On the blackboard: 998, 999.'],
   'The village': ['They left the lights on.', 'There is a sheep at every window.', 'You used to live here.'],
+  // Only the second day gets this far.
+  'The football ground': ['', 'Eleven of them on each side.'],
+  'The station': ['', 'They wait on the platform, all facing the same way.'],
+  'The hospital': ['', 'Every bed is taken. Nobody is ill.'],
+  'The airfield': ['', 'Nothing has landed for days.'],
+  'The next village': ['', 'They had already heard about you.'],
 }
 
 export const UPGRADES: Upgrade[] = [
@@ -90,7 +103,11 @@ export function newFarm(day = 1): Farm {
 }
 
 export const capacity = (s: Farm) => FIELDS[s.fields - 1].cap
-export const count = (s: Farm) => s.coats.length
+export const count = (s: Farm) => Math.floor(s.flock + 1e-9)
+/** How many sheep each coat stands for. */
+export const each = (s: Farm) => Math.max(1, count(s) / HERD)
+/** Puts coats on the sheep that have none yet. */
+const dress = (s: Farm, coat: number) => { while (s.coats.length < Math.min(HERD, count(s))) s.coats.push(coat) }
 const ripe = (s: Farm) => s.wheels.reduce((n, w) => n + (w.age >= RIPE_SECONDS ? 1 : 0), 0)
 export const fleeceValue = (s: Farm) => (s.day > 1 ? 3 : 1) * (has(s, 'cellar2') ? 1 + 0.02 * ripe(s) : 1) * (has(s, 'clover1') ? 1.5 : 1)
 const longest = (s: Farm) => (has(s, 'merino') ? 3 : 1)
@@ -100,8 +117,10 @@ const plain = (s: Farm) => 20 / (has(s, 'clover1') ? 1.25 : 1)
 /** How many shepherds have nothing to cut. They comb the flock, and fleece grows faster for it. */
 export const idle = (s: Farm) => (s.shepherds ? Math.max(0, s.shepherds * (1 - count(s) / plain(s) / crewRate(s))) : 0)
 export const regrow = (s: Farm) => plain(s) / (1 + 0.25 * idle(s))
-export const crewRate = (s: Farm) =>
+/** Coats the shepherds cut a second, and how many sheep that is. */
+const cuts = (s: Farm) =>
   s.shepherds * 0.4 * (has(s, 'crew1') ? 2 : 1) * (has(s, 'crew2') ? 3 : 1) * (has(s, 'hut') ? 1.5 : 1)
+export const crewRate = (s: Farm) => cuts(s) * each(s)
 export const slots = (s: Farm) => (has(s, 'cellar2') ? 24 : 12)
 export const milkRate = (s: Farm) => (has(s, 'milk') ? count(s) * 0.03 * (has(s, 'dairy') ? 2 : 1) : 0)
 // Milk goes to the lambs while there is room for them, and to the cellar once the land is full.
@@ -131,7 +150,7 @@ export function tick(s: Farm, dt: number): number[] {
   for (let i = 0; i < s.coats.length; i++) s.coats[i] = Math.min(most, s.coats[i] + grow)
 
   s.flock = Math.min(capacity(s), s.flock + lambRate(s) * dt)
-  while (s.coats.length < Math.floor(s.flock + 1e-9)) s.coats.push(0)
+  dress(s, 0)
 
   for (const w of s.wheels) w.age += dt
   if (makingCheese(s)) {
@@ -146,7 +165,7 @@ export function tick(s: Farm, dt: number): number[] {
   const shorn = s.led
   s.led = []
   const n = s.coats.length
-  s.crew = Math.min(s.crew + crewRate(s) * dt, Math.max(1, crewRate(s) * dt))
+  s.crew = Math.min(s.crew + cuts(s) * dt, Math.max(1, cuts(s) * dt))
   for (let looked = 0; s.crew >= 1 && looked < n; looked++) {
     s.next = (s.next + 1) % n
     if (s.next !== s.golden && shear(s, s.next)) { s.crew -= 1; shorn.push(s.next) }
@@ -171,7 +190,7 @@ export function fetch(s: Farm): number {
   s.stray = nextStray(s)
   const got = strayWool(s)
   s.wool += got
-  for (let k = has(s, 'dog') ? 3 : 1; k > 0 && count(s) < capacity(s); k--) { join(s); s.coats.push(0) }
+  for (let k = has(s, 'dog') ? 3 : 1; k > 0 && count(s) < capacity(s); k--) { join(s); dress(s, 0) }
   return got
 }
 
@@ -179,7 +198,7 @@ export function fetch(s: Farm): number {
 export function shear(s: Farm, i: number, byHand = false, led = false): number {
   if (!(s.coats[i] >= ((byHand || led) && has(s, 'shears2') ? 0.5 : 1))) return 0
   if (byHand) { if (s.hand < 1) return 0; s.hand-- }
-  const got = s.coats[i] * fleeceValue(s) * (i === s.golden ? LUCKY : 1) * (byHand && has(s, 'shears2') ? 3 : 1) * (led ? 2.5 : 1)
+  const got = s.coats[i] * each(s) * fleeceValue(s) * (i === s.golden ? LUCKY : 1) * (byHand && has(s, 'shears2') ? 3 : 1) * (led ? 2.5 : 1)
   s.coats[i] = 0
   if (i === s.golden) { s.golden = -1; s.gild = GILD_EVERY }
   s.wool += got
@@ -194,7 +213,7 @@ export const ripen = (s: Farm, list: number[]) => { for (const i of list) if (i 
 /** What a purchase gives on the spot, so that it is felt at once. */
 function gift(s: Farm, id: string) {
   if (id === 'clover1') ripen(s, s.coats.map((_, i) => i))
-  if (id === 'milk') for (let k = 0; k < 3 && count(s) < capacity(s); k++) { join(s); s.coats.push(0) }
+  if (id === 'milk') for (let k = 0; k < 3 && count(s) < capacity(s); k++) { join(s); dress(s, 0) }
   if (id === 'cellar') s.wheels.push({ size: 4, age: RIPE_SECONDS })
   if (id === 'dog') s.stray = -5
   if (id === 'shears1') s.gild = 0
@@ -209,13 +228,13 @@ const shepherdPrice = (s: Farm) => Math.ceil(25 * 1.3 ** Math.max(0, s.shepherds
 export function offers(s: Farm): Offer<Farm>[] {
   const list: Offer<Farm>[] = []
   const field = FIELDS[s.fields]
-  if (field && !(s.day === 1 && s.fields >= FIRST) && (s.fields > 1 || s.bought >= 2 || count(s) >= 4)) list.push({
+  if (field && s.fields < fields(s) && (s.fields > 1 || s.bought >= 2 || count(s) >= 4)) list.push({
     id: 'field', place: true, line: LINES[field.name]?.[s.day - 1], name: field.name, effect: '',
     wool: Math.round((field.wool * (field.cheese ? 2 : 1) * (s.fields > 3 ? 1.35 : 1)) / (s.day > 2 ? 2 : 1)), cheese: has(s, 'merino') ? 0 : field.cheese / (s.day > 2 ? 2 : 1), buy: (s) => { s.fields++ },
   })
   if (s.fields < 4) list.push({
     id: 'sheep', name: 'Sheep', effect: 'Comes with a full fleece', wool: sheepPrice(s), cheese: 0, full: count(s) >= capacity(s),
-    buy: (s) => { s.bought++; join(s); s.coats.push(1) },
+    buy: (s) => { s.bought++; join(s); dress(s, 1) },
   })
   if (s.fields >= 2) list.push({
     id: 'shepherd', name: 'Shepherd', effect: 'Shears the sheep for you. With none to shear, combs them so the fleece grows faster', wool: shepherdPrice(s), cheese: 0, have: s.shepherds,
@@ -250,8 +269,8 @@ export const farm: Act<Farm> = {
   paySheep(s, n) {
     // The shorn ones go first.
     s.golden = -1
-    s.coats.sort((a, b) => a - b).splice(0, n)
     s.flock = Math.max(2, s.flock - n)
+    s.coats.sort((a, b) => a - b).splice(0, s.coats.length - Math.min(HERD, count(s)))
   },
   cheeseRate: (s) => (has(s, 'cellar') ? cheeseGain(s) : null),
   sheep: count, room: capacity, lambs: lambRate,

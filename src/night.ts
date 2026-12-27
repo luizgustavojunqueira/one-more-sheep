@@ -18,6 +18,9 @@ const MORNINGS: [string, string][] = [
 ]
 const SMALL: [string, string] = ['The grass has grown. Or something else.', 'Go on']
 const CLICKS = 7, RUN = 16 // seconds the rest of the first night takes to set off
+/** How many jump on the first night. They count one by one at first, and in the end each is worth many. */
+const LEAPS = 155, SINGLY = 40
+const reached = (k: number, total: number) => (k <= SINGLY ? k : Math.min(total, Math.round(k + (total - LEAPS) * ((k - SINGLY) / (LEAPS - SINGLY)) ** 2.5)))
 
 interface Jump { ball?: number; worth?: number; at: number; counted: boolean; back: boolean; who: 'sheep' | 'black' | 'person'; frozen?: number }
 
@@ -59,7 +62,7 @@ export function night(day: number, total: number, used: Path | null = null): Pro
   if (!used) more.focus()
 
   let clicks = 0, n = 0, auto = 0, counting = 0, after = -1, last = performance.now(), raf = 0, bob = 0
-  let jumps: Jump[] = [], sent = 0, sent1 = CLICKS, hurry = 1, crushed = 0
+  let jumps: Jump[] = [], sent = 0, sent1 = CLICKS, over1 = 0, hurry = 1, crushed = 0
   // On the third night there are billions to get through, so they come in balls, each one worth ten of the last.
   const FEW = day === 3 ? 10 ** (CLICKS - 1) : CLICKS
   const jump = (back = false, size = 1) => jumps.push({ ball: day === 3 && size > 0 ? size : undefined, worth: day === 3 && clicks <= CLICKS && !counting ? 10 ** (clicks - 1) : undefined, at: 0, counted: false, back, who: day === 4 ? 'person' : day === 2 && ++sent % 9 === 4 ? 'black' : 'sheep' })
@@ -131,10 +134,9 @@ export function night(day: number, total: number, used: Path | null = null): Pro
       if (drowsy && after < 0) {
         counting += dt
         // The count runs away over fourteen seconds, however large the flock.
-        // On the first night every sheep is one more on the count, so exactly as many jump as there are.
         if (day === 1) {
           const k = Math.min(1, counting / RUN)
-          for (const due = CLICKS + (total - CLICKS) * k ** 1.8; sent1 < due - 1e-6; sent1++) jump()
+          for (const due = CLICKS + (LEAPS - CLICKS) * k ** 1.8; sent1 < due - 1e-6; sent1++) jump()
           hurry = 1 + 1.2 * k
           if (k >= 1 && !jumps.length) { show(total); after = 0 }
         }
@@ -146,7 +148,7 @@ export function night(day: number, total: number, used: Path | null = null): Pro
       for (const j of jumps) {
         if (j.frozen === undefined) j.at += (dt / 1.7) * hurry
         else j.frozen += dt
-        if (j.at > 0.5 && !j.counted) { j.counted = true; if (j.worth) show(Math.max(n, Math.min(total, j.worth))); else if (n < (day === 1 ? total : CLICKS) && day !== 3) show(n + 1) }
+        if (j.at > 0.5 && !j.counted) { j.counted = true; if (j.worth) show(Math.max(n, Math.min(total, j.worth))); else if (day === 1) show(reached(++over1, total)); else if (n < CLICKS && day !== 3) show(n + 1) }
         const k = j.back ? 1 - j.at : j.at
         const x = W + w - k * (W + w * 2), near = Math.max(0, 1 - ((x - mid) / 48) ** 2)
         if (j.ball) {

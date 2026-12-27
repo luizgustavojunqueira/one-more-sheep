@@ -1,5 +1,5 @@
 import { fmt, has, hash, nearest, noise, type Row } from './act.ts'
-import { FIELDS, LUCKY, SWATHE, count, fetch, idle, RIPE_SECONDS, ripen, shear, strayWool, type Farm } from './farm.ts'
+import { FIELDS, HERD, LUCKY, SWATHE, count, goal, fetch, idle, RIPE_SECONDS, ripen, shear, strayWool, type Farm } from './farm.ts'
 import { Layer, PIXEL, Slow, Wave, daylight, fit, still, strips, tint, type At, type Job, type Spot, type View } from './view.ts'
 import { drawing } from './icons.ts'
 import { WINDOWS, belled, building, curly, dog, duck, gilded, horned, lying, make, person, sheep, tree, type Building, type Plant } from './sprites.ts'
@@ -14,13 +14,16 @@ interface Prop { x: number; y: number; size: number; kind: Plant | Building; fie
 const WILD = new Set<string>(['oak', 'fruit', 'pine', 'bush', 'hay'])
 const mod = (a: number, n: number) => ((a % n) + n) % n
 
-/** Each field wraps one side of the land, so what you own is always a rectangle. One sheep needs one square unit. */
+/** Land for a number of sheep, one square unit each. Past a thousand they stand closer and closer, or nobody could make them out. */
+const room = (n: number) => (n <= HERD ? n : HERD * (n / HERD) ** 0.4)
+
+/** Each field wraps one side of the land, so what you own is always a rectangle. */
 function layout(mirror: boolean) {
   const side = Math.sqrt(FIELDS[0].cap)
   const all: Rect = { x: -side / 2, y: -side / 2, w: side, h: side }
   const plots = [{ ...all }], owned = [{ ...all }]
   for (let i = 1; i < FIELDS.length; i++) {
-    const area = FIELDS[i].cap - FIELDS[i - 1].cap
+    const area = room(FIELDS[i].cap) - room(FIELDS[i - 1].cap)
     const p = { ...all }
     const dir = (i - 1) % 4
     if (dir % 2 === 0) { p.w = area / all.h; p.x = (dir === 0) !== mirror ? all.x + all.w : all.x - p.w; all.w += p.w; all.x = Math.min(all.x, p.x) }
@@ -30,7 +33,7 @@ function layout(mirror: boolean) {
   return { plots, owned }
 }
 
-const GRASS = [[126, 182, 88], [138, 190, 92], [120, 178, 98], [146, 192, 90], [118, 172, 84], [134, 184, 102], [152, 190, 96], [124, 184, 92], [112, 166, 96], [142, 186, 88], [130, 180, 94]]
+const GRASS = [[126, 182, 88], [138, 190, 92], [120, 178, 98], [146, 192, 90], [118, 172, 84], [134, 184, 102], [152, 190, 96], [124, 184, 92], [112, 166, 96], [142, 186, 88], [130, 180, 94], [118, 178, 90], [140, 188, 96], [126, 174, 90], [148, 190, 94], [122, 180, 98]]
 
 /** A cheese seen from the front, from white to ripe. */
 const wheel = (d: number, ripe: number) => make(`cheese ${d} ${ripe}`, d, d, (g) => {
@@ -129,11 +132,17 @@ export class FarmView implements View<Farm> {
     put('school', 9, 0.5, 0.42, 4)
     const v = plots[10]
     for (let i = 0; i < 9; i++) put('house', 10, v.w > v.h ? (i + 0.5) / 9 : i % 2 ? 0.72 : 0.3, v.w > v.h ? (i % 2 ? 0.8 : 0.5) : (i + 0.8) / 9.3, 2.5)
+    if (this.s.day === 2) {
+      put('stand', 11, 0.5, 0.5, 5); put('station', 12, 0.5, 0.5, 5.5); put('hospital', 13, 0.5, 0.5, 6); put('hangar', 14, 0.5, 0.5, 6)
+      const u = plots[15]
+      for (let i = 0; i < 9; i++) put('house', 15, u.w > u.h ? (i + 0.5) / 9 : i % 2 ? 0.72 : 0.3, u.w > u.h ? (i % 2 ? 0.8 : 0.5) : (i + 0.8) / 9.3, 3)
+    }
     // Buildings and fruit trees keep their feet dry.
     for (const p of this.props) if (p.kind !== 'home') for (let k = 0; k < 40 && (land.wet(p.x, p.y, 0.25) || land.wet(p.x, p.y - 0.4, 0.25)); k++) p.y -= 0.1
-    for (let i = 0; i < 2600; i++) {
+    for (let i = 0; i < (this.s.day === 2 ? 4000 : 2600); i++) {
       // Thick around the first fields, where every tree is seen up close, and thinner further out.
-      const wide = i < 260 ? 16 : 84, x = (hash(i, 7) - 0.5) * wide, y = (hash(i, 19) - 0.5) * wide
+      const wide = i < 260 ? 16 : i < 2600 ? 84 : 130, x = (hash(i, 7) - 0.5) * wide, y = (hash(i, 19) - 0.5) * wide
+      if (i >= 2600 && Math.abs(x) < 42 && Math.abs(y) < 42) continue
       const field = plots.findIndex((p) => x > p.x - 0.5 && x < p.x + p.w + 0.5 && y > p.y - 0.3 && y < p.y + p.h + 0.9)
       if (field === 0 || land.wet(x, y, 0.3) || land.onRoad(x, y, 0.3) || Math.hypot(x - house.x, y - house.y) < 1.3) continue
       const patch = land.patch(x, y), roll = hash(i, 3), kindOf = hash(i, 43)
@@ -191,7 +200,7 @@ export class FarmView implements View<Farm> {
     const reach = REACH / PIXEL / this.cam.scale + size * 0.3
     let best = -1, near = reach
     const under: [number, number][] = []
-    for (let i = 0; i < Math.min(count(this.s), this.beasts.length); i++) {
+    for (let i = 0; i < Math.min(this.s.coats.length, this.beasts.length); i++) {
       if (this.s.coats[i] < (has(this.s, 'shears2') ? 0.5 : 1)) continue
       const b = this.beasts[i], d = Math.hypot(b.x - p.x, b.y - size * 0.4 - p.y)
       if (d < reach) under.push([d, i])
@@ -335,7 +344,7 @@ export class FarmView implements View<Farm> {
   }
 
   private move(dt: number) {
-    const { s, fence: land } = this, n = count(s)
+    const { s, fence: land } = this, n = s.coats.length
     // They line up at the door of the shed, a few at a time.
     const shed = has(s, 'crew2') ? this.yard().find((o) => o.name === 'crew2') : null
     if (shed) for (let k = 0; k < 7 && k + 2 < this.beasts.length; k++) {
@@ -354,7 +363,7 @@ export class FarmView implements View<Farm> {
     }
     // Restored saves arrive all at once, so scatter them instead of stacking.
     if (this.cam.scale === 0) for (const b of this.beasts) { b.x = b.tx = land.x + (0.1 + Math.random() * 0.8) * land.w; b.y = b.ty = land.y + (0.2 + Math.random() * 0.75) * land.h; b.born = 99 }
-    const many = n >= 900
+    const many = count(s) >= goal(s) * 0.9
     for (const b of this.beasts) {
       b.born += dt; b.hop = Math.max(0, b.hop - dt)
       const dx = b.tx - b.x, dy = b.ty - b.y, d = Math.hypot(dx, dy)
@@ -436,7 +445,7 @@ export class FarmView implements View<Farm> {
   }
 
   private light() {
-    const t = Math.log(Math.max(1, count(this.s))) / Math.log(1000)
+    const t = Math.min(1, Math.log(Math.max(1, count(this.s))) / Math.log(goal(this.s)))
     return { t, color: daylight(this.s.day === 1 ? t : t * 0.5) }
   }
   /** Where the next field meets the land, in screen pixels, and which way it lies. */

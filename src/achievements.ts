@@ -15,14 +15,14 @@ const dream = (g: Game) => on(g, 'dream')
 
 export const MARKS: Mark[] = [
   { id: 'haircut', name: 'Haircut', how: 'Shear a sheep', art: 'shears1', when: (_, l) => l.shorn >= 1 },
-  { id: 'dozen', name: "Baker's dozen", how: 'Own 13 sheep', art: 'sheep', when: (g) => (farm(g)?.coats.length ?? 0) >= 13 },
+  { id: 'dozen', name: "Baker's dozen", how: 'Own 13 sheep', art: 'sheep', when: (g) => (farm(g)?.flock ?? 0) >= 13 },
   { id: 'barber', name: 'Barber', how: 'Shear 1,500 sheep yourself', art: 'shears2', when: (_, l) => l.shorn >= 1500 },
   { id: 'strays', name: 'Lost and found', how: 'Bring in 10 lost sheep yourself', art: 'wool', when: (_, l) => l.strays >= 10 },
-  { id: 'alone', name: 'No help wanted', how: 'Fill the first day without a shepherd', art: 'shepherd', when: (g) => { const s = farm(g); return !!s && s.day === 1 && s.coats.length >= goal(s) && !s.shepherds } },
+  { id: 'alone', name: 'No help wanted', how: 'Fill the first day without a shepherd', art: 'shepherd', when: (g) => { const s = farm(g); return !!s && s.day === 1 && s.flock >= goal(s) && !s.shepherds } },
   { id: 'aged', name: 'Well aged', how: 'Let 12 cheeses ripen at once', art: 'cheese', when: (g) => (farm(g)?.wheels.filter((w) => w.age >= 120).length ?? 0) >= 12 },
   { id: 'odd', name: 'The odd one', how: 'Shear the black sheep', art: 'black', when: (_, l) => l.black },
   { id: 'night1', name: 'One more', how: 'Sleep through the first night', art: 'bed', when: (g) => g.day >= 2 },
-  { id: 'early', name: 'Early night', how: 'Go to bed within 17 minutes on the first day', art: 'crew2', when: (_, l) => l.early },
+  { id: 'early', name: 'Early night', how: 'Go to bed within 22 minutes on the first day', art: 'crew2', when: (_, l) => l.early },
   { id: 'deals', name: 'Regular customer', how: 'Sell to the merchant 20 times', art: 'road', when: (_, l) => l.deals >= 20 },
   { id: 'nation', name: 'National flock', how: 'Own every county', art: 'mill', when: (g) => { const s = country(g); return !!s && s.owned.filter(Boolean).length === COUNT } },
   { id: 'city', name: 'Quiet neighbourhood', how: 'Empty a city', art: 'city', when: (g) => (planet(g)?.quiet.length ?? 0) >= 1 },

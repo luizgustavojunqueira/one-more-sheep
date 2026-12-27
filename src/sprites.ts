@@ -172,13 +172,13 @@ export function duck(w: number, left: boolean, drake: boolean) {
   })
 }
 
-export type Building = 'home' | 'farm' | 'church' | 'school' | 'house'
-const ROOF: Record<Building, string> = { home: '#b5493d', farm: '#7d4a3a', church: '#4c5570', school: '#3d6a78', house: '#a3603c' }
+export type Building = 'home' | 'farm' | 'church' | 'school' | 'house' | 'stand' | 'station' | 'hospital' | 'hangar'
+const ROOF: Record<Building, string> = { home: '#b5493d', farm: '#7d4a3a', church: '#4c5570', school: '#3d6a78', house: '#a3603c', stand: '#3f6fa0', station: '#5a4a44', hospital: '#8fa3ad', hangar: '#6c7480' }
 
 /** Windows are left to the caller, which lights them after dark. */
 export function building(kind: Building, w: number) {
   return make(`b${kind}${w}`, w, w, (c) => {
-    const wall = kind === 'farm' ? '#a83f35' : kind === 'church' ? '#c8c6c0' : '#eadfc8'
+    const wall = kind === 'farm' ? '#a83f35' : kind === 'church' ? '#c8c6c0' : kind === 'station' ? '#b5714f' : kind === 'hospital' ? '#f2f1ec' : kind === 'hangar' ? '#aab1b8' : '#eadfc8'
     if (kind === 'home') { box(c, w * 0.7, w * 0.12, w * 0.12, w * 0.3, '#8f6a5a'); box(c, w * 0.68, w * 0.1, w * 0.16, w * 0.05, '#6f5044') }
     box(c, w * 0.1, w * 0.52, w * 0.8, w * 0.46, wall)
     box(c, w * 0.1, w * 0.52, w * 0.8, w * 0.05, 'rgba(30,25,50,.25)')
@@ -188,6 +188,10 @@ export function building(kind: Building, w: number) {
     }
     if (kind === 'church') { box(c, w * 0.4, w * 0.1, w * 0.2, w * 0.5, wall); box(c, w * 0.36, w * 0.08, w * 0.28, w * 0.08, ROOF.church); box(c, w * 0.48, 0, w * 0.05, w * 0.1, '#332d3b') }
     if (kind === 'school') box(c, w * 0.44, w * 0.1, w * 0.12, w * 0.16, '#d9b45a')
+    if (kind === 'station') { box(c, w * 0.4, w * 0.04, w * 0.2, w * 0.4, wall); box(c, w * 0.37, 0, w * 0.26, w * 0.07, ROOF.station); box(c, w * 0.44, w * 0.13, w * 0.12, w * 0.12, '#f7f4ea') }
+    if (kind === 'hospital') { box(c, w * 0.22, w * 0.1, w * 0.56, w * 0.44, wall); box(c, w * 0.22, w * 0.1, w * 0.56, w * 0.04, ROOF.hospital); box(c, w * 0.46, w * 0.2, w * 0.08, w * 0.24, '#3f7fb0'); box(c, w * 0.38, w * 0.28, w * 0.24, w * 0.08, '#3f7fb0') }
+    if (kind === 'stand') for (let k = 0; k < 4; k++) box(c, w * (0.14 + k * 0.2), w * 0.06, w * 0.03, w * 0.18, '#f7f4ea')
+    if (kind === 'hangar') { box(c, w * 0.26, w * 0.62, w * 0.48, w * 0.36, '#4a5058'); return }
     box(c, w * 0.43, w * 0.74, w * 0.15, w * 0.24, '#4a3530')
     for (const [x, y] of WINDOWS) box(c, w * x, w * y, w * 0.12, w * 0.12, '#5b7186')
   })

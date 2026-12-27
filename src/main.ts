@@ -654,7 +654,7 @@ $('exit').onclick = async () => {
     return
   }
   sleep(true)
-  if (game.day === 1 && game.s.time <= 17 * 60) life.early = true
+  if (game.day === 1 && game.s.time <= 22 * 60) life.early = true
   save()
   if (midway(game)) await another()
   const { day, path: way } = await night(game.day, Math.round(act().sheep(game.s)))

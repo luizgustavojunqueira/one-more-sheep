@@ -2,7 +2,7 @@
 import { affordable, buy, type Act, type Base } from '../src/act.ts'
 import { bend } from '../src/pacts.ts'
 import { hush, newUndo, undo, waking, type Undo } from '../src/undo.ts'
-import { farm, count, newFarm, shear, fetch, handRate, type Farm } from '../src/farm.ts'
+import { farm, newFarm, shear, fetch, handRate, type Farm } from '../src/farm.ts'
 import { CAPS, build, country, newCountry, sell, type Country, type Work } from '../src/country.ts'
 import { canStorm, choosing, fare, forward, newPlanet, planet, price, push, ready, storm, target, type Planet } from '../src/planet.ts'
 import { ROLES, nearestFull, lost, catchComet, jumpTo, leapTo, newSpace, space, wanting, type Space } from '../src/space.ts'
@@ -44,7 +44,7 @@ export function playFarm(day: number, active: number, log: Log): [boolean, Farm]
   const ok = play(farm, s, log, (dt) => {
     // Someone who keeps the shears moving gets most of the cuts they could.
     hand = Math.min(2, hand + active * handRate(s) * dt)
-    for (let k = 0; hand >= 1 && k < count(s); k++) { at = (at + 1) % count(s); if (shear(s, at, true)) hand-- }
+    for (let k = 0; hand >= 1 && k < s.coats.length; k++) { at = (at + 1) % s.coats.length; if (shear(s, at, true)) hand-- }
     if (s.stray < -5 && Math.random() < active * dt * 0.3) fetch(s)
   }, (id, wool) => {
     // Do not blow the field money on something that costs nearly as much.
