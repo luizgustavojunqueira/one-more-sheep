@@ -1,9 +1,9 @@
 import { t } from './i18n.ts'
-import { fill, fmt, has, hash, noise, per, type Row } from './act.ts'
-import { CAPS, CART_SECONDS, NAMES, NEXT, SEATS, TOTAL, WORKS, build, buildLeft, cheeseIn, country, countyAt, lambsIn, load, movingIn, onSale, sell, strength, woolIn, type Country, type Work } from './country.ts'
+import { dec, fill, fmt, has, hash, noise, per, type Row } from './act.ts'
+import { CAPS, CART_SECONDS, STAY, NAMES, NEXT, SEATS, TOTAL, WORKS, build, buildLeft, cheeseIn, country, countyAt, emptiest, gangsAt, lambsIn, load, sends, movingIn, onSale, sell, boost, woolIn, type Country, type Work } from './country.ts'
 import { icon } from './icons.ts'
-import { building, dyed, person, sheep, tree, WINDOWS } from './sprites.ts'
-import { handheld, PIXEL, Slow, daylight, fit, strips, tint, type Job, type Card, type Spot, type View } from './view.ts'
+import { building, dyed, lying, person, sheep, tree, WINDOWS } from './sprites.ts'
+import { handheld, PIXEL, Slow, Wave, dashes, daylight, fit, strips, tint, type Job, type Card, type Spot, type View } from './view.ts'
 
 /** What comes out of the dye works. */
 const DYES: [number, number, number][] = [[238, 120, 108], [122, 160, 232], [246, 208, 92], [150, 206, 122]]
@@ -48,6 +48,8 @@ export class CountryView implements View<Country> {
   private canvas: HTMLCanvasElement
   private onSell: (wool: number, at: { x: number; y: number }) => void
   private ground = new Slow()
+  /** On the last night: how awake each place is. Whoever is not lies down where they are. */
+  up: number[] | null = null
   private lines = new Map<string, HTMLCanvasElement>() // outlines of counties, for the picture that is up
   private dots: Dot[][] | null = null
   private things: { x: number; y: number; i: number; k: number; hill: boolean }[] = []
@@ -62,7 +64,9 @@ export class CountryView implements View<Country> {
   private ox = 0
   private oy = 0
   private coins: { x: number; y: number; age: number }[] = []
-  private walkers: { from: number; to: number; age: number; off: number }[] = []
+  private walkers: { from: number; to: number; age: number; off: number; lamb?: boolean }[] = []
+  private moved: Country['moved']
+  private haul: { from: number; age: number }[] = [] // carts on their way to the fair
 
   constructor(canvas: HTMLCanvasElement, onSell: (wool: number, at: { x: number; y: number }) => void) {
     this.canvas = canvas
@@ -89,7 +93,7 @@ export class CountryView implements View<Country> {
     return dots
   }
 
-  load(s: Country) { this.s = s; this.ground.forget(); this.over = this.chosen = -1; this.coins = []; this.walkers = []; this.free = false; this.cam.zoom = 0 }
+  load(s: Country) { this.s = s; this.ground.forget(); this.over = this.chosen = -1; this.coins = []; this.walkers = []; this.moved = s.moved; this.free = false; this.cam.zoom = 0 }
 
   // On a tall screen the country is turned on its side to fill it.
   private get tall() { return this.H > this.W * 1.15 }
@@ -153,7 +157,7 @@ export class CountryView implements View<Country> {
   look() {
     const c = this.mouse && this.chosen < 0 ? this.cart() : null
     if (!c || !this.onCart(this.mouse!.x, this.mouse!.y)) return null
-    return { x: c.x * PIXEL, y: (c.y - this.big(20)) * PIXEL, rows: ['Wool merchant', ['You gain', t('{n} wool', { n: `+${fmt(load(this.s))}` })], ...(this.s.upgrades.includes('trains') ? [] : ['It costs you nothing. Click before they are gone.'])] as Row[] }
+    return { x: c.x * PIXEL, y: (c.y - this.big(20)) * PIXEL, rows: ['Wool merchant', ['You gain', t('{n} wool', { n: `+${fmt(load(this.s))}` })], ...(this.s.upgrades.includes('rail') ? [] : ['It costs you nothing. Click before they are gone.'])] as Row[] }
   }
   private onCart(x: number, y: number) {
     const c = this.cart()
@@ -199,8 +203,18 @@ export class CountryView implements View<Country> {
   choose(id: string | null) {
     this.chosen = id ? Number(id.slice(6)) : -1
   }
+  private wave = new Wave()
+  private rung = new Set<number>()
+  bought(id: string) {
+    const { s } = this, own = SEATS.map((_, i) => i).filter((i) => s.owned[i]), first = (w: Work) => own.find((i) => s.works[i].includes(w)) ?? 0
+    if (id.startsWith('county')) { this.neighbours(); return null }
+    const c = id === 'rail' ? this.cart() : null, i = id === 'drover' ? gangsAt(s)[s.gangs - 1] : id === 'guild' || id === 'dye' ? first('mill') : id === 'barns' ? first('barn') : id === 'coop' || id === 'creamery' ? first('creamery') : 0
+    const [x, y] = c ? [c.x, c.y] : this.whereIs(i)
+    this.ground.spread(x, y); this.wave.start(x, y); this.rung.clear()
+    return { x: x * PIXEL, y: y * PIXEL }
+  }
   /** A new county brings new neighbours. Look at them if they are off the screen. */
-  bought() {
+  private neighbours() {
     if (SEATS.some(([x, y], i) => onSale(this.s, i) && (this.X(x, y) < 4 || this.X(x, y) > this.W - 4 || this.Y(x, y) < 4 || this.Y(x, y) > this.H - 4))) this.free = false
   }
   key() { this.deal() }
@@ -213,7 +227,7 @@ export class CountryView implements View<Country> {
       rows: [NAMES[i], ['Sheep', `${fmt(s.flock[i])}/${fmt(CAPS[i])}`], ['Wool', per(woolIn(s, i))], ['Lambs', per(lambsIn(s, i))],
         // They spread from crowded grass to empty grass, so lambs alone do not explain the count.
         ...(Math.abs(walk) < 0.05 ? [] : [[walk > 0 ? 'Arrive from next door' : 'Leave for next door', `${walk > 0 ? '+' : '−'}${per(Math.abs(walk))}`] as Row]), ['Cheese', per(cheeseIn(s, i))]],
-      choices: WORKS.map((w) => ({ icon: w === 'barn' ? 'barns' : w, name: DOES[w][0], note: fill(DOES[w][1], { n: String(strength(s) * ((w === 'mill' && has(s, 'dye')) || (w === 'barn' && has(s, 'vets')) ? 2 : 1)) }), on: s.works[i].includes(w), act: () => build(s, i, w) })),
+      choices: WORKS.map((w) => ({ icon: w === 'barn' ? 'barns' : w, name: DOES[w][0], note: fill(DOES[w][1], { n: dec(boost(s, i, w), 1).replace(/[.,]0$/, '') }), on: s.works[i].includes(w), act: () => build(s, i, w) })),
     }
   }
 
@@ -325,15 +339,16 @@ export class CountryView implements View<Country> {
     const items: Item[] = []
     dots.forEach((list, i) => {
       const n = s.flock[i] >= 1 ? Math.max(1, Math.round((s.flock[i] / CAPS[i]) * list.length)) : 0
-      const dyes = has(s, 'dye') && s.works[i].includes('mill'), lambs = has(s, 'barns')
+      const out = !!this.up && this.up[i] < 1, dyes = has(s, 'dye') && s.works[i].includes('mill'), lambs = has(s, 'barns')
       for (const d of list.slice(0, n)) {
-        const x = this.X(d.x, d.y) + Math.round(Math.sin(this.clock * 0.3 + d.at) * this.scale * 0.008), left = Math.cos(this.clock * 0.3 + d.at) < 0
+        const time = out ? 0 : this.clock * 0.3, x = this.X(d.x, d.y) + Math.round(Math.sin(time + d.at) * this.scale * 0.008), left = Math.cos(time + d.at) < 0
         const y = this.Y(d.x, d.y)
         items.push({ y, draw: () => {
           const pick = Math.floor(d.at * 100), small = lambs && pick % 4 === 0, look = t > 0.97 && s.day === 2 ? 'f' : left ? 'l' : 'r'
           let img = sheep(small ? Math.max(4, Math.round(w * 0.65)) : w, 3, 0, look, false)
           // Around a mill the flock comes out in whatever is in the vats.
           if (dyes && pick % 3 === 0) img = dyed(img, DYES[pick % DYES.length])
+          if (out) img = lying(img)
           this.ctx.drawImage(img, x - (w >> 1), y - img.height) } })
       }
     })
@@ -346,6 +361,7 @@ export class CountryView implements View<Country> {
           this.ctx.fillStyle = 'rgba(28,40,48,.35)'; this.ctx.fillRect(left, Y - this.big(1), shop, this.big(2))
           this.ctx.globalAlpha = s.fresh[i] > 0 ? 0.5 : 1; this.ctx.drawImage(art(w === 'barn' ? 'barns' : w), left, Y - shop, shop, shop); this.ctx.globalAlpha = 1
           this.extras(w, left, Y - shop, shop, i)
+          if (!i && !k) this.fair(X, Y, shop)
         }) })
         return
       }
@@ -356,22 +372,49 @@ export class CountryView implements View<Country> {
     }
     this.stand([W, H, this.scale, this.ox, this.oy, SEATS.map((_, i) => +this.signed(i)).join('')].join(), W, H, standing)
     if (dusk > 0.88) SEATS.forEach(([x, y], i) => { if (!this.signed(i) && !(s.owned[i] && s.works[i].length)) for (const [fx, fy] of WINDOWS) lit.push([this.X(x, y) - (house >> 1) + Math.round(house * fx), this.Y(x, y) - house + Math.round(house * fy)]) })
-    // Shearing gangs, one for each that was hired.
-    for (let k = 0; k < Math.min(s.gangs, 12); k++) {
-      const own = SEATS.map((_, i) => i).filter((i) => s.owned[i]), i = own[(k * 5 + 1) % own.length], [x, y] = SEATS[i], a = this.clock * 0.25 + k * 2.1, img = person(this.big(9))
-      const X = this.X(x + Math.cos(a) * 0.09 + 0.05, y + Math.sin(a) * 0.05 + 0.07), Y = this.Y(x + Math.cos(a) * 0.09 + 0.05, y + Math.sin(a) * 0.05 + 0.07)
-      items.push({ y: Y, draw: () => ctx.drawImage(img, X - (img.width >> 1), Y - img.height) })
+    // What ties buildings together: belts from mill to mill, and milk from creameries to barns.
+    if (has(s, 'guild')) this.tie('mill', 'mill', '#6b4a3a', '#f7f4ea')
+    if (has(s, 'coop')) this.tie('creamery', 'barn', '#b79a5e', '#f7c531')
+    // Each gang works one county, and spends the last seconds on the way to the next.
+    const after = gangsAt(s, 1)
+    for (const [k, a] of gangsAt(s).entries()) {
+      const b = after[k], f = Math.max(0, ((s.time % STAY) / STAY - 0.75) * 4), [ax, ay] = SEATS[a], [bx, by] = SEATS[b]
+      const u = ax + (bx - ax) * f + 0.07, v = ay + (by - ay) * f + 0.06 + k * 0.012, X = this.X(u, v), Y = this.Y(u, v) + (f ? Math.floor(this.clock * 8) % 2 : 0), img = person(this.big(9)), q = (n: number) => Math.max(1, this.big(n))
+      items.push({ y: Y, draw: () => {
+        ctx.drawImage(img, X - img.width - q(5), Y - img.height); ctx.drawImage(img, X + q(6), Y - img.height)
+        ctx.fillStyle = '#2a2536'; ctx.fillRect(X - q(5), Y - q(7), q(11), q(5)); ctx.fillStyle = '#99673a'; ctx.fillRect(X - q(4), Y - q(6), q(9), q(3))
+        ctx.fillStyle = '#f7f4ea'; ctx.fillRect(X - q(3), Y - q(10), q(7), q(4)); ctx.fillStyle = '#2a2536'; ctx.fillRect(X - q(4), Y - q(2), q(2), q(2)); ctx.fillRect(X + q(3), Y - q(2), q(2), q(2))
+      } })
+      // Wool flies while they work.
+      if (!f && Math.random() < dt * 5) this.coins.push({ x: this.X(ax, ay) + (Math.random() - 0.5) * this.big(26), y: this.Y(ax, ay) - this.big(2), age: 0 })
+    }
+    // Every village sends a cart to the fair now and then.
+    if (has(s, 'fair') && this.haul.length < 7 && Math.random() < dt * 1.6) { const from = 1 + Math.floor(Math.random() * (SEATS.length - 1)); if (s.owned[from]) this.haul.push({ from, age: 0 }) }
+    for (const h of this.haul) {
+      h.age += dt
+      const [ax, ay] = SEATS[h.from], [bx, by] = SEATS[0], long = 3 + Math.hypot(bx - ax, by - ay) * 4, k = h.age / long
+      if (k >= 1) { h.from = -1; this.coins.push({ x: this.X(bx, by), y: this.Y(bx, by) - house, age: 0 }); continue }
+      const X = this.X(ax + (bx - ax) * k, ay + (by - ay) * k + 0.03), Y = this.Y(ax + (bx - ax) * k, ay + (by - ay) * k + 0.03), q = (n: number) => Math.max(1, this.big(n))
+      items.push({ y: Y, draw: () => { ctx.fillStyle = '#7a5238'; ctx.fillRect(X - q(3), Y - q(3), q(6), q(2)); ctx.fillStyle = '#f7f4ea'; ctx.fillRect(X - q(2), Y - q(6), q(4), q(3)); ctx.fillStyle = '#2a2536'; ctx.fillRect(X - q(3), Y - q(1), q(1), q(1)); ctx.fillRect(X + q(2), Y - q(1), q(1), q(1)) } })
+    }
+    this.haul = this.haul.filter((h) => h.from >= 0)
+    // The train lets off its sheep, and the lambs of the barns set out for wherever there is room.
+    if (s.moved && s.moved !== this.moved) { this.moved = s.moved; for (let n = 0; n < 12; n++) this.walkers.push({ from: s.moved.from, to: s.moved.to, age: -n * 0.12, off: (n % 3 - 1) * 0.03 }) }
+    if (has(s, 'barns') && Math.random() < dt * 5) {
+      const to = emptiest(s), barns = SEATS.map((_, i) => i).filter((i) => s.owned[i] && s.works[i].includes('barn') && i !== to && sends(s, i))
+      if (to >= 0 && barns.length) this.walkers.push({ from: barns[Math.floor(Math.random() * barns.length)], to, age: 0, off: 0.02, lamb: true })
     }
     // Sheep on their way to emptier grass. For show: the numbers move by themselves.
-    if (this.walkers.length < 40 && Math.random() < dt * 14) {
+    if (this.walkers.length < 70 && Math.random() < dt * 14) {
       const from = Math.floor(Math.random() * SEATS.length), to = NEXT[from][Math.floor(Math.random() * NEXT[from].length)]
       if (s.owned[from] && s.owned[to] && s.flock[from] / CAPS[from] > s.flock[to] / CAPS[to] + 0.06) this.walkers.push({ from, to, age: 0, off: (Math.random() - 0.5) * 0.14 })
     }
     for (const walk of this.walkers) {
       walk.age += dt
+      if (walk.age < 0) continue
       const [ax, ay] = SEATS[walk.from], [bx, by] = SEATS[walk.to], k = walk.age / 3.5, off = walk.off * Math.sin(k * Math.PI)
       const X = this.X(ax + (bx - ax) * k + off, ay + (by - ay) * k + off), Y = this.Y(ax + (bx - ax) * k + off, ay + (by - ay) * k + off) - (Math.floor(this.clock * 8 + walk.off * 90) % 2)
-      items.push({ y: Y, draw: () => { const img = sheep(w, 3, Math.floor(this.clock * 8) % 2, this.X(bx, by) < this.X(ax, ay) ? 'l' : 'r', false); ctx.drawImage(img, X, Y - img.height) } })
+      items.push({ y: Y, draw: () => { const img = sheep(walk.lamb ? Math.max(4, Math.round(w * 0.7)) : w, 3, Math.floor(this.clock * 8) % 2, this.X(bx, by) < this.X(ax, ay) ? 'l' : 'r', false); ctx.drawImage(img, X, Y - img.height) } })
     }
     this.walkers = this.walkers.filter((q) => q.age < 3.5)
     items.sort((a, b) => a.y - b.y).forEach((i) => i.draw())
@@ -395,6 +438,9 @@ export class CountryView implements View<Country> {
       ctx.globalAlpha = 1
     }
     this.coins = this.coins.filter((q) => q.age < 0.9)
+    this.wave.step(dt, W, H); this.wave.draw(ctx)
+    // Every village it goes by answers with a puff.
+    if (this.wave.on) SEATS.forEach((_, i) => { const [x, y] = this.whereIs(i); if (s.owned[i] && !this.rung.has(i) && this.wave.hits(x, y)) { this.rung.add(i); for (let k = 0; k < 6; k++) this.coins.push({ x: x + (hash(k, i) - 0.5) * this.big(18), y: y - this.big(4), age: -k * 0.02 }) } })
     tint(ctx, daylight(dusk))
     if (dusk > 0.88) { ctx.fillStyle = '#ffd766'; for (const [x, y] of lit) ctx.fillRect(x, y, 1, 1) }
   }
@@ -422,11 +468,22 @@ export class CountryView implements View<Country> {
     const flag = (c: string) => { box(1, -5, 1, 11, '#4a3528'); box(2, -5, 5 + (Math.floor(this.clock * 3 + i) % 2), 4, c) }
     if (what === 'mill') {
       if (has(s, 'guild')) flag('#d9483b')
-      if (has(s, 'mill')) for (let k = 0; k < 3; k++) { const f = (this.clock * 0.35 + k / 3 + i * 0.17) % 1; ctx.globalAlpha = 0.65 * (1 - f); box(11 + f * 4, -2 - f * 11, 3 + f * 2, 2 + f * 2, '#e4e1e6'); ctx.globalAlpha = 1 }
+      if (has(s, 'dye')) for (let k = 0; k < 3; k++) { const f = (this.clock * 0.35 + k / 3 + i * 0.17) % 1; ctx.globalAlpha = 0.65 * (1 - f); box(11 + f * 4, -2 - f * 11, 3 + f * 2, 2 + f * 2, ['#ee786c', '#7aa0e8', '#f6d05c'][(k + i) % 3]); ctx.globalAlpha = 1 }
     } else if (what === 'creamery') {
       if (has(s, 'coop')) flag('#4f6fc4')
       if (has(s, 'creamery')) { box(12, 12, 5, 3, '#d9902f'); box(12, 12, 5, 2, '#f7c531'); box(13, 10, 3, 2, '#d9902f'); box(13, 10, 3, 1, '#ffe08a') }
-    } else if (has(s, 'vets')) { box(11, 1, 6, 6, '#f7f4ea'); box(13, 2, 2, 4, '#d9483b'); box(12, 3, 4, 2, '#d9483b') }
+    }
+  }
+  /** Dotted lines between buildings that work together, with goods going along them. */
+  private tie(from: Work, to: Work, color: string, load: string) {
+    const { ctx, s } = this, n = Math.max(1, this.big(1)), works = (i: number, w: Work) => s.owned[i] && !(s.fresh[i] > 0) && s.works[i].includes(w)
+    SEATS.forEach(([ax, ay], i) => { if (works(i, from)) for (const j of NEXT[i]) if (works(j, to) && (from !== to || j > i)) {
+      const x = this.X(ax, ay), y = this.Y(ax, ay) - this.big(5), ex = this.X(...SEATS[j]), ey = this.Y(...SEATS[j]) - this.big(5), d = Math.hypot(ex - x, ey - y) || 1
+      ctx.fillStyle = color
+      dashes(ctx, x, y, ex, ey, n * 3, 0, 0, n * 2, n)
+      ctx.fillStyle = load
+      for (let k = (this.clock * 14 * n + i * 9) % (n * 18); k < d; k += n * 18) ctx.fillRect(Math.round(x + ((ex - x) * k) / d), Math.round(y + ((ey - y) * k) / d) - n * 2, n * 3, n * 2)
+    } })
   }
   /** The wool fair is held in the first village: a striped tent and little flags. */
   private fair(x: number, y: number, size: number) {

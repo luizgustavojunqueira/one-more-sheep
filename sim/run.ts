@@ -1,4 +1,4 @@
-// Plays the whole game with bots and prints how long each act takes.
+// Plays the way up with bots and prints how long each act takes.
 // usage: node sim/run.ts [active 0..1] [-v] [--second | --random]
 import { playCountry, playFarm, playPlanet, playDream, playSpace, taste, type Log } from './bots.ts'
 

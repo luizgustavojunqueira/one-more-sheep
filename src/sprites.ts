@@ -8,7 +8,8 @@ export const mood = { stare: false, plain: false }
 const oddity = () => (mood.plain ? '' : rules.round > 1 || rules.pacts.length ? `${rules.round}${rules.pacts.join()}` : '')
 const cache = new Map<string, HTMLCanvasElement>()
 
-function make(key: string, w: number, h: number, draw: (c: Ctx) => void) {
+/** A drawing made once and kept under its name. */
+export function make(key: string, w: number, h: number, draw: (c: Ctx) => void) {
   let c = cache.get(key)
   if (!c) {
     c = document.createElement('canvas')
@@ -26,6 +27,11 @@ function blob(c: Ctx, cx: number, cy: number, rx: number, ry: number, color: str
     c.fillStyle = shade && dy + dx * -0.25 > 0.38 ? shade : color
     c.fillRect(x, y, 1, 1)
   }
+}
+/** A filled circle. */
+export function disc(c: Ctx, x: number, y: number, r: number, color: string) {
+  c.fillStyle = color
+  for (let j = -Math.round(r); j <= r; j++) { const w = Math.round(Math.sqrt(Math.max(0, r * r - j * j))); c.fillRect(Math.round(x) - w, Math.round(y) + j, w * 2 + 1, 1) }
 }
 const box = (c: Ctx, x: number, y: number, w: number, h: number, color: string) => {
   c.fillStyle = color
@@ -200,27 +206,22 @@ export function hollow(w: number, pose: number, look: string) {
   return { fleece: part('f', true), rest: part('r', false) }
 }
 
-const DOGS = new Map<string, HTMLCanvasElement>()
-/** A black and white sheepdog, `w` pixels from nose to tail. */
-export function dog(w: number, pose: number, left: boolean) {
-  const key = `${w} ${pose} ${left}`
-  let c = DOGS.get(key)
-  if (c) return c
-  c = document.createElement('canvas')
-  c.width = w; c.height = Math.ceil(w * 0.64)
-  const g = c.getContext('2d')!, step = pose ? 0.05 : -0.05
-  for (let j = 0; j < c.height; j++) for (let i = 0; i < w; i++) {
-    const x = (i + 0.5) / w, y = (j + 0.5) / w
-    const body = ((x - 0.41) / 0.28) ** 2 + ((y - 0.33) / 0.13) ** 2 < 1, head = Math.hypot(x - 0.75, y - 0.2) < 0.12, nose = x > 0.8 && x < 0.97 && y > 0.18 && y < 0.28
-    const ear = x > 0.66 && x < 0.75 && y > 0.02 && y < 0.16, neck = x > 0.56 && x < 0.74 && y > 0.2 && y < 0.38, tail = x > 0.01 && x < 0.2 && Math.abs(y - (0.1 + x * 0.95)) < 0.06
-    const leg = y > 0.4 && y < 0.62 && [0.2 + step, 0.29 - step, 0.52 - step, 0.61 + step].some((l) => Math.abs(x - l) < Math.max(0.035, 0.5 / w))
-    if (!body && !head && !nose && !ear && !neck && !tail && !leg) continue
-    const white = (neck && !head && x > 0.6) || (tail && x < 0.08) || (leg && y > 0.55) || (nose && y > 0.23)
-    g.fillStyle = white ? '#f7f4ea' : body && y < 0.27 ? '#3f394d' : '#2a2536'
-    g.fillRect(left ? w - 1 - i : i, j, 1, 1)
-  }
-  DOGS.set(key, c)
-  return c
+/** A black and white sheepdog, `w` pixels from nose to tail, or one that is white all over. */
+export function dog(w: number, pose: number, left: boolean, pale = false) {
+  const step = pose ? 0.05 : -0.05
+  return make(`dog ${w} ${pose} ${left} ${pale}`, w, w * 0.64, (g) => {
+    for (let j = 0; j < g.canvas.height; j++) for (let i = 0; i < w; i++) {
+      const x = (i + 0.5) / w, y = (j + 0.5) / w
+      const body = ((x - 0.41) / 0.28) ** 2 + ((y - 0.33) / 0.13) ** 2 < 1, head = Math.hypot(x - 0.75, y - 0.2) < 0.12, nose = x > 0.8 && x < 0.97 && y > 0.18 && y < 0.28
+      const ear = x > 0.66 && x < 0.75 && y > 0.02 && y < 0.16, neck = x > 0.56 && x < 0.74 && y > 0.2 && y < 0.38, tail = x > 0.01 && x < 0.2 && Math.abs(y - (0.1 + x * 0.95)) < 0.06
+      const leg = y > 0.4 && y < 0.62 && [0.2 + step, 0.29 - step, 0.52 - step, 0.61 + step].some((l) => Math.abs(x - l) < Math.max(0.035, 0.5 / w))
+      if (!body && !head && !nose && !ear && !neck && !tail && !leg) continue
+      const white = (neck && !head && x > 0.6) || (tail && x < 0.08) || (leg && y > 0.55) || (nose && y > 0.23)
+      const dark = (nose && x > 0.91) || Math.hypot(x - 0.78, y - 0.17) < 0.6 / w // the tip of the nose and an eye
+      g.fillStyle = pale ? (dark ? '#2a2536' : ear || (body && y > 0.38) || leg ? '#c9c3d6' : '#f7f4ea') : white ? '#f7f4ea' : body && y < 0.27 ? '#3f394d' : '#2a2536'
+      g.fillRect(left ? w - 1 - i : i, j, 1, 1)
+    }
+  })
 }
 
 const changed = new Map<string, WeakMap<HTMLCanvasElement, HTMLCanvasElement>>()
@@ -232,6 +233,14 @@ function remade(name: string, img: HTMLCanvasElement, extra: number, draw: (c: C
   if (!c) { c = document.createElement('canvas'); c.width = img.width; c.height = img.height + extra; draw(c.getContext('2d')!, img.width, img.height); all.set(img, c) }
   return c
 }
+/** Fast asleep: down on the ground, eyes shut, and as blue as the night. */
+export const lying = (img: HTMLCanvasElement) => remade('lying', img, 0, (c, w, h) => {
+  const legs = Math.max(1, Math.round(h * 0.24))
+  c.drawImage(img, 0, 0, w, h - legs, 0, legs, w, h - legs)
+  const data = c.getImageData(0, 0, w, h), d = data.data
+  for (let i = 0; i < d.length; i += 4) if (d[i + 3]) { const x = (i / 4) % w, face = d[i] < 100, eye = !face && (x > 0 && d[i - 4] < 100 && d[i - 1] > 0) && (x < w - 1 && d[i + 4] < 100 && d[i + 7] > 0); if (eye) { d[i] = 51; d[i + 1] = 45; d[i + 2] = 59 } d[i] *= 0.56; d[i + 1] *= 0.6; d[i + 2] *= 0.84 }
+  c.putImageData(data, 0, 0)
+})
 /** Legs a good deal longer than they were. */
 export const tall = (img: HTMLCanvasElement) => { const more = Math.max(1, Math.round(img.width * 0.18)); return remade('tall', img, more, (c, w, h) => { c.drawImage(img, 0, 0); for (let k = 0; k < more; k++) c.drawImage(img, 0, h - 1, w, 1, 0, h + k, w, 1) }) }
 /** In a red knitted coat with a pale stripe. */
@@ -258,6 +267,8 @@ const white = (d: Uint8ClampedArray, i: number) => d[i] > 180 && d[i + 1] > 170
 export const dyed = (img: HTMLCanvasElement, [r, g, b]: [number, number, number]) => paint(img, `dye${r}${g}${b}`, (d, i) => { if (white(d, i)) { d[i] *= r / 255; d[i + 1] *= g / 255; d[i + 2] *= b / 255 } })
 /** Tight curls all over. */
 export const curly = (img: HTMLCanvasElement) => paint(img, 'curl', (d, i, x, y) => { if (white(d, i) && (x + (y % 4 < 2 ? 0 : 2)) % 4 === 0 && y % 2 === 0) { d[i] -= 34; d[i + 1] -= 38; d[i + 2] -= 40 } })
+/** A fleece of gold. */
+export const gilded = (img: HTMLCanvasElement) => paint(img, 'gild', (d, i) => { if (white(d, i)) { d[i + 1] = Math.round(d[i + 1] * 0.8); d[i + 2] = Math.round(d[i + 2] * 0.24) } })
 /** Something worn on the head, which is on the right unless they face left. */
 const worn = (name: string, img: HTMLCanvasElement, left: boolean, draw: (box: (x: number, y: number, w: number, h: number, c: string) => void) => void) => remade(name + left, img, 0, (c, w, h) => {
   c.drawImage(img, 0, 0)

@@ -1,16 +1,14 @@
 import { fmt } from './act.ts'
+import { darken, fence } from './bedroom.ts'
+import { t as text } from './i18n.ts'
 import { sheep } from './sprites.ts'
 
 const $ = <T extends HTMLElement>(q: string) => document.querySelector(q) as T
 
 /** What is left once everything has fallen in: a fence, and whoever has been counting. */
-export function finale(text: (s: string) => string): Promise<'jump' | 'stay'> {
-  const root = $('#night'), canvas = $<HTMLCanvasElement>('#night canvas'), tally = $('#tally')
-  const ctx = canvas.getContext('2d')!, choice = $('#choice'), jump = $<HTMLButtonElement>('#jump'), stay = $<HTMLButtonElement>('#stay')
-  root.hidden = false
-  for (const id of ['#count', '#morning', '#choice', '#asleep']) $(id).hidden = true
-  tally.textContent = ''
-  jump.textContent = text('Jump'); stay.textContent = text('Stay')
+export function finale(): Promise<'jump' | 'stay'> {
+  const { canvas, ctx, tally, choice } = darken(), jump = $<HTMLButtonElement>('#jump'), stay = $<HTMLButtonElement>('#stay')
+  jump.textContent = text('Jump'); stay.hidden = false; stay.textContent = text('Stay')
 
   return new Promise((done) => {
     let t = -2.5, last = performance.now(), chosen: 'jump' | 'stay' | null = null, since = 0, raf = 0
@@ -28,9 +26,7 @@ export function finale(text: (s: string) => string): Promise<'jump' | 'stay'> {
       ctx.globalAlpha = shown
       ctx.fillStyle = '#161c3a'; ctx.fillRect(0, 0, W, H)
       ctx.fillStyle = '#232c56'; ctx.fillRect(0, floor, W, H - floor)
-      ctx.fillStyle = '#8f8aa6'
-      for (const x of [-12, 0, 12]) ctx.fillRect(mid + x - 1, floor - 17, 3, 20)
-      ctx.fillRect(mid - 17, floor - 13, 35, 2); ctx.fillRect(mid - 17, floor - 6, 35, 2)
+      fence(ctx, mid, floor)
       const hop = (k: number) => {
         const x = W + w - k * (W + w * 2), near = Math.max(0, 1 - ((x - mid) / 48) ** 2)
         return [x, near * 27, near > 0 ? 1 : Math.floor(k * 16) % 2]
@@ -62,12 +58,40 @@ export function finale(text: (s: string) => string): Promise<'jump' | 'stay'> {
   })
 }
 
+/** The end of the way down: they are counted at last. However many there were, there was only one. */
+export function counted(from: number): Promise<void> {
+  const { canvas, ctx, tally, choice } = darken(), on = $<HTMLButtonElement>('#jump')
+  $('#stay').hidden = true
+  return new Promise((done) => {
+    let t = 0, last = performance.now(), over = false
+    on.textContent = text('Go on')
+    on.onclick = () => { over = true; choice.hidden = true; $('#stay').hidden = false; done() }
+    const frame = (now: number) => {
+      if (over) return
+      const dt = Math.min(0.05, (now - last) / 1000); last = now; t += dt
+      const W = (canvas.width = Math.ceil(innerWidth / 4)), H = (canvas.height = Math.ceil(innerHeight / 4)), mid = W / 2, floor = H * 0.62
+      ctx.fillStyle = '#05040c'; ctx.fillRect(0, 0, W, H)
+      // They fold into each other, two by two, on their way to the middle.
+      const k = Math.min(1, t / 8), n = k >= 1 ? 1 : Math.max(1, Math.round(from ** ((1 - k) ** 1.6))), shown = Math.min(90, n)
+      if (k < 1) for (let i = 1; i < shown; i++) {
+        const a = i * 2.39996 + t * 0.35, d = Math.sqrt(i / 90) * W * 0.62 * (1 - k * 0.8), x = mid + Math.cos(a) * d, y = floor - 8 + Math.sin(a) * d * 0.6, img = sheep(11, 3, Math.floor(t * 6 + i) % 2, x > mid ? 'l' : 'r', false)
+        ctx.globalAlpha = 0.35 + 0.5 * (1 - Math.sqrt(i / 90)); ctx.drawImage(img, Math.round(x - 5), Math.round(y - 5))
+      }
+      ctx.globalAlpha = 1
+      const img = sheep(34, 3, 0, t > 9.5 ? 'f' : 'l', false)
+      ctx.drawImage(img, Math.round(mid - img.width / 2), Math.round(floor - img.height + 6))
+      const label = fmt(n)
+      if (tally.textContent !== label) tally.textContent = label
+      if (t > 11 && choice.hidden) { choice.hidden = false; $('#choice p').textContent = text('It was only ever one, going through every gap.'); on.focus({ preventScroll: true }) }
+      requestAnimationFrame(frame)
+    }
+    requestAnimationFrame(frame)
+  })
+}
+
 /** The very end: one sheep, one fence, and someone who can finally sleep. */
 export function lastNight(): Promise<void> {
-  const root = $('#night'), canvas = $<HTMLCanvasElement>('#night canvas'), tally = $('#tally'), ctx = canvas.getContext('2d')!
-  root.hidden = false
-  for (const id of ['#count', '#morning', '#choice', '#asleep']) $(id).hidden = true
-  tally.textContent = ''
+  const { canvas, ctx, tally } = darken()
   return new Promise((done) => {
     let t = 0, last = performance.now()
     const frame = (now: number) => {
@@ -84,8 +108,7 @@ export function lastNight(): Promise<void> {
       box(bed - 20, floor - 10, 11, 5, '#f7f4ea'); box(bed - 17, floor - 14, 8, 7, '#e6b28c'); box(bed - 17, floor - 15, 8, 3, '#5d4337')
       if (t < 11.5) box(bed - 12, floor - 11, 2, 1, '#2a2536'); else box(bed - 13, floor - 10, 3, 1, '#a8584a')
       box(bed - 8, floor - 11 - (Math.sin(t * 1.4) > 0 ? 1 : 0), 31, 8, '#b8433a')
-      for (const x of [-12, 0, 12]) box(mid + x - 1, floor - 17, 3, 20, '#8f8aa6')
-      box(mid - 17, floor - 13, 35, 2, '#8f8aa6'); box(mid - 17, floor - 6, 35, 2, '#8f8aa6')
+      fence(ctx, mid, floor)
       // It takes its time, jumps, and lies down by the bed.
       const k = Math.max(0, Math.min(1, (t - 2.5) / 7)), from = W + w, to = bed + 38, x = from + (to - from) * k, near = Math.max(0, 1 - ((x - mid) / 30) ** 2), rests = k >= 1
       const img = sheep(w, 3, rests || near > 0 ? 0 : Math.floor(t * 4) % 2, 'l', false)

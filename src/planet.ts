@@ -1,5 +1,5 @@
 // The third act. One flock in Europe, and six continents to take. You push it along, choose which city to storm, and where to sail next.
-import { fill, fmt, has, hash, per, upgradeOffers, type Act, type Base, type Offer, type Upgrade, secs } from './act.ts'
+import { fill, fmt, has, hash, NO_CHEESE, per, upgradeOffers, type Act, type Base, type Offer, type Upgrade, secs } from './act.ts'
 import { TOTAL as COUNTRY } from './country.ts'
 import { EARTH } from './earth.ts'
 
@@ -111,17 +111,15 @@ const UPGRADES: (Upgrade & { after?: number })[] = [
   { id: 'shove', name: 'Harder push', effect: 'A push goes twice as far and three times as wide', wool: 60e9, at: 0 },
   { id: 'axes', name: 'Axes', effect: 'Sheep can live where forests stood', wool: 260e9, at: 14 },
   { id: 'hooves', name: 'Long legs', effect: 'The flock spreads 50% faster', wool: 700e9, at: 30 },
-  { id: 'bells', name: 'Quiet bells', effect: 'Dogs no longer slow the flock down', wool: 100e9, at: 10 },
+  { id: 'bells', name: 'Quiet bells', effect: 'The dogs change sides: they stop barking and run ahead, so a push goes further', wool: 100e9, at: 10 },
   { id: 'wells', name: 'Wells', effect: 'Sheep can live in deserts', wool: 2.4e12, at: 0, after: 1 },
   { id: 'loom', name: 'Power looms', effect: 'Wool sells for double', wool: 5e12, at: 0, after: 1 },
   { id: 'rams', name: 'Battering rams', effect: 'Cities cost half the sheep', wool: 0, sheep: 50 * PER_CELL, at: 0, after: 2, not: 'tracks' },
-  { id: 'tracks', name: 'Goat tracks', effect: 'The flock spreads 25% faster', wool: 0, sheep: 50 * PER_CELL, at: 0, after: 2, not: 'rams' },
-  { id: 'lead', name: 'Bellwether', effect: 'The flock pushes forward on its own', wool: 3e12, at: 0, after: 1 },
+  { id: 'tracks', name: 'Goat tracks', effect: 'You may sail on with one city still standing. The last city of a continent falls by itself once it is surrounded', wool: 0, sheep: 50 * PER_CELL, at: 0, after: 2, not: 'rams' },
+  { id: 'lead', name: 'Bellwether', effect: 'On each continent, one sheep with a bell leads. The flock pushes forward and storms cities on its own, so you can rest', wool: 4e12, at: 0, after: 1 },
   { id: 'coats', name: 'Coats', effect: 'Knitted for sheep. Lets them live on ice', wool: 30e12, at: 0, after: 3 },
-  { id: 'charge', name: 'War cry', effect: 'The flock storms cities on its own', wool: 9e12, at: 0, after: 2 },
-  { id: 'run', name: 'Stampede', effect: 'The flock spreads 60% faster', wool: 40e12, at: 0, after: 3 },
-  { id: 'rafts', name: 'Sea platforms', effect: 'Planks over the water. Sheep can live on them', wool: 120e12, at: 0, after: 5 },
-  { id: 'tide', name: 'Wool tide', effect: 'The flock spreads three times as fast', wool: 400e12, at: 1200, needs: 'rafts' },
+  { id: 'run', name: 'Stampede', effect: 'A push does not stop until it meets the sea, a wall or more sheep', wool: 14e12, at: 0, after: 2 },
+  { id: 'rafts', name: 'Sea platforms', effect: 'Planks go out over the water from every coast, and the flock rushes across them', wool: 120e12, at: 0, after: 5 },
 ]
 
 export function newPlanet(day: number, wool: number): Planet {
@@ -134,15 +132,21 @@ export function newPlanet(day: number, wool: number): Planet {
   }
 }
 
-const filled = (s: Planet) => s.cover.reduce((a, b) => a + b, 0) / 100
+/** Those on the run count too, or every push would make the flock look smaller for a moment. */
+function filled(s: Planet) {
+  let t = 0
+  for (const c of s.cover) t += c
+  for (const m of s.moves) t += m.load
+  return t / 100
+}
 /** Sheep in a full cell. */
 const pile = (s: Planet) => PER_CELL * (won(s, SOUTH) ? PILED : 1)
-export const spread = (s: Planet) => 1.2 * (won(s, AFRICA) ? 1.6 : 1) * (has(s, 'hooves') ? 1.5 : 1) * (has(s, 'run') ? 1.6 : 1) * (has(s, 'tide') ? 3 : 1) * (has(s, 'tracks') ? 1.25 : 1) * (s.day > 3 ? 1.2 : 1)
+export const spread = (s: Planet) => 1.2 * (won(s, AFRICA) ? 1.6 : 1) * (has(s, 'hooves') ? 1.5 : 1) * (s.day > 3 ? 1.2 : 1)
 const value = (s: Planet) => 4.8 * (has(s, 'loom') ? 2 : 1) * (won(s, ASIA) ? 2 : 1) * (s.day > 3 ? 3 : 1)
 export const woolRate = (s: Planet) => filled(s) * pile(s) * value(s)
 
 export const MAX_PUSHES = 3, PUSH_EVERY = 2.5, MOVE_SECONDS = 0.7, RAID_SECONDS = 2.2
-const reach = (s: Planet) => (has(s, 'shove') ? 4 : 2)
+const reach = (s: Planet) => (has(s, 'run') ? 14 : (has(s, 'shove') ? 4 : 2) + (has(s, 'bells') ? 1 : 0))
 const standing = (s: Planet, i: number) => CITIES.has(i) && !s.quiet.includes(i) && !s.raids.some((r) => r.city === i)
 
 /** Over the planks they walk straight across the water. */
@@ -164,7 +168,8 @@ export function aim(s: Planet, to: number): number[] | null {
 }
 /** Takes sheep out of the flock, whole cells at a time, starting from the closest ones. Says where from. */
 function take(s: Planet, cells: number, from: number, cont = -1, keep = 0) {
-  const list = s.cover.map((c, i) => i).filter((i) => s.cover[i] > keep && CONT[i] >= 0 && (cont < 0 || CONT[i] === cont) && s.base[CONT[i]] !== i && !CITIES.has(i)).sort((a, b) => apart(a, from) - apart(b, from)), gone: number[] = []
+  const list = s.cover.map((c, i) => i).filter((i) => s.cover[i] > keep && CONT[i] >= 0 && (cont < 0 || CONT[i] === cont) && s.base[CONT[i]] !== i && !CITIES.has(i)), far = new Map(list.map((i) => [i, apart(i, from)])), gone: number[] = []
+  list.sort((a, b) => far.get(a)! - far.get(b)!)
   let left = cells * 100
   for (const i of list) {
     if (left <= 0) break
@@ -181,11 +186,20 @@ export function push(s: Planet, to: number) {
   const end = way[way.length - 1], fill = has(s, 'shove') ? [...new Set(way.slice(1).flatMap((i) => [i, ...ways(s)[i]]))].filter((i) => open(s, i) && s.cover[i] < 60) : way.slice(1)
   const wide = fill.length ? fill : [end], { got } = take(s, wide.length * 0.65, way[0], has(s, 'rafts') ? -1 : CONT[to], 45)
   s.pushes--
-  s.moves.push({ way: [way[0], ...way.slice(1), ...wide.filter((i) => !way.includes(i))], load: Math.max(got, 65), left: MOVE_SECONDS })
+  // They fill the place they were sent to first, then the way back to the flock, then the sides. Nobody runs where there is no one left to stay.
+  const order = [...way.slice(1).reverse(), ...wide.filter((i) => !way.includes(i)).sort((a, b) => apart(a, end) - apart(b, end))], load = Math.max(got, 65), filled: number[] = []
+  for (let left = load, k = 0; k < order.length && left >= (k ? 33 : 1); k++) { filled.push(order[k]); left -= Math.max(0, 65 - s.cover[order[k]]) }
+  s.moves.push({ way: [way[0], ...filled], load, left: MOVE_SECONDS })
   return true
 }
 
-export const inside = (s: Planet, c: number) => s.cover.reduce((t, n, i) => t + (CONT[i] === c && s.base[c] !== i && !CITIES.has(i) ? n : 0), 0) / 100
+/** The cells of each continent where sheep stand to be counted. */
+const COUNTED = PLACES.map((_, c) => LAND.map((_, i) => i).filter((i) => CONT[i] === c && !CITIES.has(i)))
+export function inside(s: Planet, c: number) {
+  let sum = 0
+  for (const i of COUNTED[c] ?? []) if (i !== s.base[c]) sum += s.cover[i]
+  return sum / 100
+}
 /** The most a city may ask for, so that the grass of its own continent is always enough. */
 const MOST = PLACES.map((_, c) => LAND.filter((l, i) => l === 'g' && CONT[i] === c).length * 0.6)
 /** Sheep a city costs. Each continent that falls puts the others on their guard. */
@@ -215,7 +229,7 @@ function fall(s: Planet, city: number) {
 /** Sheep the next crossing costs. */
 export const fare = (s: Planet) => (FARES[s.opened.length - 1] ?? 0) * PER_CELL * (won(s, OCEANIA) ? 0.5 : 1)
 /** The next one can only be chosen once the last one is theirs. */
-export const choosing = (s: Planet) => s.opened.length < 6 && s.opened.every((c) => won(s, c))
+export const choosing = (s: Planet) => s.opened.length < 6 && s.opened.every((c) => won(s, c) || (has(s, 'tracks') && citiesOf(c).filter((i) => !s.quiet.includes(i)).length <= 1))
 /** From the shore of theirs closest to a continent, to the grass there. */
 function crossing(s: Planet, c: number): [number, number] {
   let best: [number, number] = [HOME, 0], near = Infinity
@@ -258,9 +272,10 @@ function hold(s: Planet) {
 }
 function tick(s: Planet, dt: number) {
   s.time += dt
-  s.wool += woolRate(s) * dt
+  const start = filled(s) * pile(s)
+  s.wool += start * value(s) * dt
   s.pushes = Math.min(MAX_PUSHES, s.pushes + dt / PUSH_EVERY)
-  const before = filled(s) * pile(s), rate = spread(s) * dt, { cover } = s, seeds: number[] = [], slow = has(s, 'bells') ? 1 : 0.3, free = has(s, 'rafts'), ships = won(s, EUROPE), swim = won(s, OCEANIA) ? 2 : 1
+  const rate = spread(s) * dt, { cover } = s, seeds: number[] = [], slow = has(s, 'bells') ? 1 : 0.3, free = has(s, 'rafts'), ships = won(s, EUROPE), swim = won(s, OCEANIA) ? 5 : 3
   hold(s)
   for (let i = 0; i < CELLS; i++) {
     const c = cover[i]
@@ -270,10 +285,12 @@ function tick(s: Planet, dt: number) {
     if ((free ? SIDES : NEAR)[i].some((j) => cover[j] >= 60) || (ships && FORDS.get(i)?.some((j) => cover[j] >= 100))) seeds.push(i)
   }
   for (const i of seeds) cover[i] = 0.5
+  // Only the ones that were born. Being pushed, sent or lost is not growth.
+  s.growth += ((filled(s) * pile(s) - start) / dt - s.growth) * Math.min(1, dt)
   for (const m of s.moves) if ((m.left -= dt) <= 0) {
     const to = m.way.slice(1)
     let { load } = m
-    for (const i of to) { const n = Math.min(load, Math.max(0, 65 - cover[i])); cover[i] += n; load -= n }
+    for (const most of [65, 100]) for (const i of to) { const n = Math.min(load, Math.max(0, most - cover[i])); cover[i] += n; load -= n }
   }
   s.moves = s.moves.filter((m) => m.left > 0)
   for (const r of s.raids) if ((r.left -= dt) <= 0) fall(s, r.city)
@@ -284,12 +301,16 @@ function tick(s: Planet, dt: number) {
   if (s.idle > 1) {
     s.idle = 0
     if (has(s, 'lead') && s.pushes >= 1) push(s, forward(s))
+    // The last city of a continent gives up once there is no way out of it.
+    if (has(s, 'tracks')) for (const c of s.opened) {
+      const left = citiesOf(c).filter((i) => standing(s, i))
+      if (left.length === 1 && citiesOf(c).every((i) => i === left[0] || s.quiet.includes(i)) && GATES.get(left[0])!.every((j) => s.cover[j] >= 60 || CITIES.has(j) || !open(s, j)) && atGates(s, left[0])) s.raids.push({ city: left[0], from: [], left: RAID_SECONDS })
+    }
     // Not down to the last sheep, or they would never get far.
-    if (has(s, 'charge')) { const i = target(s).find((i) => canStorm(s, i)); if (i !== undefined && ready(s, i) > price(s, i) * 1.25) storm(s, i) }
+    if (has(s, 'lead')) { const i = target(s).find((i) => canStorm(s, i)); if (i !== undefined && ready(s, i) > price(s, i) * 1.25) storm(s, i) }
   }
   const now = filled(s)
   s.peak = Math.max(s.peak, now)
-  s.growth += ((now * pile(s) - before) / dt - s.growth) * Math.min(1, dt)
 }
 
 /** What to say about the city that fell last, if anything. */
@@ -300,21 +321,26 @@ export function cityLine(s: Planet) {
   return line ? fill(line, { city: fill(CITIES.get(last)!, {}) }) : null
 }
 
-const roomy = (s: Planet) => LAND.reduce((t, _, i) => t + (open(s, i) ? 1 : 0), 0) * pile(s)
+let counted = '', cells = 0
+function roomy(s: Planet) {
+  // Counting the whole map takes a while, and it only changes with these.
+  const now = [s.opened, s.quiet, s.upgrades].join('|')
+  if (now !== counted) { counted = now; cells = LAND.reduce((t, _, i) => t + (open(s, i) ? 1 : 0), 0) }
+  return cells * pile(s)
+}
 const terrain: Record<string, string> = { axes: 'f', wells: 'd', coats: 'i', rafts: '.' }
 
 export const planet: Act<Planet> = {
   tick,
   offers: (s): Offer<Planet>[] => [...boats(s), ...upgradeOffers(s, UPGRADES.filter((u) => s.won.length >= (u.after ?? 0)), s.peak)],
-  cheese: () => 0, payCheese: () => {}, cheeseRate: () => null,
   spare: (s) => s.opened.reduce((t, c) => t + inside(s, c), 0) * pile(s),
   paySheep(s, n) {
     const some = s.cover.map((c, i) => i).filter((i) => s.cover[i] >= 60 && CONT[i] >= 0)
     take(s, n / pile(s), some[Math.floor(Math.random() * some.length)] ?? HOME)
   },
   sheep: (s) => filled(s) * pile(s),
-  room: roomy,
-  lambs: (s) => s.growth,
+  room: roomy, ...NO_CHEESE,
+  lambs: (s) => s.growth, earns: woolRate,
   done: (s) => s.cover.every((c) => c >= 100),
   progress: (s) => (s.quiet.length / CITIES.size) * 0.8 + (filled(s) / CELLS) * 0.2,
   about(s, stat) {
@@ -324,7 +350,7 @@ export const planet: Act<Planet> = {
   gauge(id) {
     if (id in terrain) return ['Room', (s) => roomy(s), fmt]
     if (id === 'loom') return ['Wool', (s) => woolRate(s), per]
-    if (id === 'hooves' || id === 'run' || id === 'tide' || id === 'tracks') return ['Time to fill a patch', (s) => 100 / spread(s), secs]
+    if (id === 'hooves') return ['Time to fill a patch', (s) => 100 / spread(s), secs]
     return null
   },
 }

@@ -25,6 +25,9 @@ function tick(pitch: number, volume: number, wait: number) {
 /** Hooves on turf. */
 export const thud = () => play(220 + Math.random() * 80, 0.7)
 
+/** A heart, heard from inside. */
+export const heartbeat = () => { play(70, 0.45); setTimeout(() => play(58, 0.32), 170) }
+
 /** Two universes meeting. The heavier, the deeper. */
 export const meet = (level: number, byHand: boolean) => play(620 * 0.92 ** level, byHand ? 0.8 : 0.25)
 
@@ -39,6 +42,8 @@ function ready() {
   }
   return true
 }
+// Nothing is heard while the page is out of sight, so the phone may let its speaker rest.
+if (typeof document !== 'undefined') document.addEventListener('visibilitychange', () => { if (document.hidden) ctx?.suspend(); else ctx?.resume() })
 /** A short burst of filtered noise. */
 function play(pitch: number, volume: number) {
   if (!ready() || !ctx || ctx.currentTime - last < 0.05) return
@@ -56,3 +61,6 @@ export function chime() {
   play(900, 0.5)
   setTimeout(() => play(1350, 0.5), 110)
 }
+
+/** Something bought falls into place: a low knock and the note above it. */
+export function place() { tick(392, 0.16, 0); tick(588, 0.13, 0.08) }

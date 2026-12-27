@@ -20,7 +20,6 @@ export const PACTS: Pact[][] = [
     { id: 'legs', name: 'The one with too many legs', gives: 'Each time, two more places fall asleep too.', takes: 'You can put them to sleep less often.' },
   ],
 ]
-export const ROUNDS = PACTS.length + 1
 
 /** How many times more the wool pays for having waited. */
 export const patience = (s: Base) => (pact('calm') ? 1 + Math.min(2, (s.calm ?? 0) * 0.02) : 1)

@@ -1,13 +1,16 @@
-// Plays the rounds after the first, under some pacts. usage: node sim/rounds.ts mouth,debt,legs [active] [--random]
+// Plays the second path, with the pacts it is played under, and the last night. usage: node sim/rounds.ts mouth,debt,legs [active] [--random]
 import { rules } from '../src/act.ts'
-import { pace, type Stage } from '../src/game.ts'
-import { playCountry, playDream, playFarm, playPlanet, playSpace, playUndo, taste } from './bots.ts'
-const [, , list = '', active = '0.5'] = process.argv, a = Number(active), made = list.split(',').filter(Boolean), quiet = () => {}
+import { playBody, playCell, playCountry, playDream, playFarm, playHouse, playPlanet, playSlits, playSpace, playUndo, taste } from './bots.ts'
+const [list = '', active = '0.5'] = process.argv.slice(2).filter((v) => !v.startsWith('--')), a = Number(active), made = list.split(',').filter(Boolean), quiet = () => {}
 if (process.argv.includes('--random')) taste.fork = 2
-for (const round of [2, 3, 4]) {
-  rules.round = round; rules.pacts = made.slice(0, round - 1)
+type Run = [string, number, (wool: number) => [boolean, { time: number; wool: number }]]
+const up: Run[] = [['farm', 2, () => playFarm(2, a, quiet)], ['country', 2, (w) => playCountry(2, w, a, quiet)], ['farm', 2, () => playFarm(3, a, quiet)], ['country', 2, (w) => playCountry(3, w, a, quiet)], ['planet', 2, (w) => playPlanet(3, w, a, quiet)], ['planet', 3, () => playPlanet(4, 0, a, quiet)], ['space', 3, (w) => playSpace(4, w, a, quiet)], ['dream', 3, () => playDream(5, a, quiet)]]
+const down: Run[] = [['house', 2, () => playHouse({ every: 8 }, quiet)], ['body', 2, () => playBody({ every: 8 }, quiet)], ['cell', 3, () => playCell({ every: 8 }, quiet)], ['slits', 3, () => playSlits({ every: 8 }, quiet)]]
+const go = (name: string, runs: Run[]) => {
   let wool = 0, sum = 0
-  const acts: [Stage, () => [boolean, { time: number; wool: number }]][] = round === 4 ? [['undo', () => playUndo(a, quiet)]] : [['farm', () => playFarm(2, a, quiet)], ['country', () => playCountry(3, wool, a, quiet)], ['planet', () => playPlanet(4, wool, a, quiet)], ['space', () => playSpace(4, wool, a, quiet)], ['dream', () => playDream(5, a, quiet)]]
-  const out = acts.map(([stage, run]) => { const [ok, s] = run(), min = s.time / 60 / pace({ round, stage } as any); wool = Math.max(0, s.wool); sum += min; return `${stage} ${ok ? '' : 'STUCK '}${min.toFixed(1)}` })
-  console.log(`${list} round ${round}: ${sum.toFixed(0)} min  (${out.join(', ')})`)
+  const out = runs.map(([stage, round, run]) => { rules.round = round; rules.pacts = made.slice(0, round - 1); const [ok, s] = run(wool); wool = Math.max(0, s.wool); sum += s.time / 60; return `${stage} ${ok ? '' : 'STUCK '}${(s.time / 60).toFixed(1)}` })
+  console.log(`${list} ${name}: ${sum.toFixed(0)} min  (${out.join(', ')})`)
 }
+if (!process.argv.includes('--short')) go('up', up)
+go('down', down)
+for (const paths of [['up', 'down'], ['down', 'up']] as ('up' | 'down')[][]) { rules.paths = paths; go(`last night after ${paths.join(' and ')}`, [['undo', 4, () => playUndo(a, quiet)]]) }

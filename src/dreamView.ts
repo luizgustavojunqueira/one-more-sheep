@@ -1,7 +1,7 @@
 import { fill, fmt, has, hash, type Row } from './act.ts'
 import { FALL_SECONDS, TOO_MUCH, birthEvery, heaviest, matches, shy, merge, pairs, room, type Dream, type Ewe } from './dream.ts'
-import { building, hollow, sheep } from './sprites.ts'
-import { handheld, PIXEL, Slow, fit, strips, type Job, type Spot, type View } from './view.ts'
+import { building, hollow, make, sheep } from './sprites.ts'
+import { calm, handheld, PIXEL, Slow, fit, strips, type Job, type Spot, type View, Wave } from './view.ts'
 
 // One color for each size, so a pair can be told at a glance.
 const HUES = ['#6f8fe8', '#5fc6c0', '#8ad06a', '#f0d060', '#f09a4c', '#e8604f', '#e56aa8', '#a873e0', '#5a6cf0', '#4ad0f0', '#7af0a0', '#fff07a', '#ff9f6a', '#ff6a8a', '#b98a5a', '#ffffff']
@@ -19,7 +19,6 @@ export class DreamView implements View<Dream> {
   private H = 0
   private clock = 0
   private ground = new Slow()
-  private still = matchMedia('(prefers-reduced-motion: reduce)')
   private mouse: { x: number; y: number } | null = null
   private held: Ewe | null = null
   private flash: { x: number; y: number; age: number; color: string; size: number }[] = []
@@ -128,22 +127,17 @@ export class DreamView implements View<Dream> {
     })
   }
 
-  private skies = new Map<string, HTMLCanvasElement>()
   /** A stretch of night with a haze of one color, drawn once. Each sheep shows a piece of it that slides along. */
   private night(hue: string) {
-    let c = this.skies.get(hue)
-    if (c) return c
-    c = document.createElement('canvas')
-    c.width = 360; c.height = 150
-    const g = c.getContext('2d')!, img = g.createImageData(360, 150), tint = [1, 3, 5].map((k) => parseInt(hue.slice(k, k + 2), 16)), base = [13, 11, 31]
-    for (let j = 0; j < 150; j++) for (let i = 0; i < 360; i++) {
-      const n = hash(i, j), haze = Math.sin(i * 0.25 + j * 0.45) > 0.45 && (i + j) % 2 === 0, o = (j * 360 + i) * 4
-      for (let k = 0; k < 3; k++) img.data[o + k] = n > 0.97 ? 255 : n > 0.93 ? tint[k] : haze ? (tint[k] + base[k]) / 2 : base[k]
-      img.data[o + 3] = 255
-    }
-    g.putImageData(img, 0, 0)
-    this.skies.set(hue, c)
-    return c
+    return make(`sky ${hue}`, 360, 150, (g) => {
+      const img = g.createImageData(360, 150), tint = [1, 3, 5].map((k) => parseInt(hue.slice(k, k + 2), 16)), base = [13, 11, 31]
+      for (let j = 0; j < 150; j++) for (let i = 0; i < 360; i++) {
+        const n = hash(i, j), haze = Math.sin(i * 0.25 + j * 0.45) > 0.45 && (i + j) % 2 === 0, o = (j * 360 + i) * 4
+        for (let k = 0; k < 3; k++) img.data[o + k] = n > 0.97 ? 255 : n > 0.93 ? tint[k] : haze ? (tint[k] + base[k]) / 2 : base[k]
+        img.data[o + 3] = 255
+      }
+      g.putImageData(img, 0, 0)
+    })
   }
 
   private rims = new Map<string, HTMLCanvasElement>()
@@ -200,9 +194,22 @@ export class DreamView implements View<Dream> {
     }
     return img
   }
+  private wave = new Wave()
+  bought(id: string) {
+    if (!this.W) return null
+    const l = this.land, x = l.x + l.w / 2, y = id === 'fence' ? l.y + l.h : l.y + l.h / 2
+    this.wave.start(x, y)
+    return { x: x * PIXEL, y: y * PIXEL }
+  }
   private ewe(e: Ewe, x: number, y: number, w: number, bright: boolean) {
     const walking = Math.hypot(e.tx - e.x, e.ty - e.y) > 0.006, pose = walking ? Math.floor(this.clock * 5 + e.id) % 2 : 0, look = !walking && has(this.s, 'drift') ? 'f' : e.tx < e.x ? 'l' : 'r'
     const img = this.skin(e, w, pose, look), X = Math.round(x - w / 2), Y = Math.round(y - img.height)
+    // Starlight stays in the wool, and there is more of it in the heavy ones.
+    if (has(this.s, 'starlight') && e.kind !== 'black') {
+      const glow = 3 + e.level * 0.7 + Math.sin(this.clock * 2 + e.id)
+      this.ctx.fillStyle = `rgba(255,244,194,${Math.min(0.2, 0.07 + e.level * 0.01).toFixed(2)})`
+      for (const g of [glow, glow * 0.5]) { this.ctx.fillRect(Math.round(X - g), Math.round(Y - g * 0.5), Math.round(w + g * 2), Math.round(img.height + g)); this.ctx.fillRect(Math.round(X - g * 0.5), Math.round(Y - g), Math.round(w + g), Math.round(img.height + g * 2)) }
+    }
     this.ctx.drawImage(this.rim(w, pose, look, bright || e.kind === 'black' ? '#ffffff' : hueOf(e.level), e.level >= HUES.length), X - 2, Y - 2)
     this.ctx.drawImage(img, X, Y)
   }
@@ -219,7 +226,7 @@ export class DreamView implements View<Dream> {
     const top = heaviest(s), big = s.flock.find((e) => e.level === top)!, center = this.at(big)
     ctx.setTransform(1, 0, 0, 1, 0, 0)
     ctx.fillStyle = '#05040c'; ctx.fillRect(0, 0, W, H)
-    const still = this.still.matches || document.body.classList.contains('still')
+    const still = calm()
     const shake = s.endless || still ? 0 : s.broken ? 3 * (1 - fall) + 1 : top >= TOO_MUCH - 3 ? 0.6 * (top - TOO_MUCH + 4) : 0
     if (shake && Math.random() < (s.broken ? 1 : 0.25)) ctx.translate(Math.round((Math.random() - 0.5) * shake * 2), Math.round((Math.random() - 0.5) * shake * 2))
     // Everything is drawn in towards the heaviest sheep.
@@ -279,6 +286,7 @@ export class DreamView implements View<Dream> {
       ctx.globalAlpha = 1
     }
     this.flash = this.flash.filter((f) => f.age < 0.5)
+    this.wave.step(dt, W, H); this.wave.draw(ctx)
     ctx.setTransform(1, 0, 0, 1, 0, 0)
     if (s.broken && still) { ctx.globalAlpha = Math.min(1, s.broken / 2); ctx.fillStyle = '#05040c'; ctx.fillRect(0, 0, W, H); ctx.globalAlpha = 1 }
   }

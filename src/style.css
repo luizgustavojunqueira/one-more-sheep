@@ -2,6 +2,8 @@
 * { box-sizing: border-box; margin: 0; }
 [hidden] { display: none !important; }
 html, body { height: 100%; }
+/* Phones flash whatever can be pressed, and here that is the whole map. */
+html { -webkit-tap-highlight-color: transparent; }
 body { font: 24px/1 'Jersey 15', sans-serif; font-variant-numeric: tabular-nums; color: var(--fleece); background: var(--ink); overflow: hidden; user-select: none; -webkit-user-select: none; caret-color: transparent; }
 textarea { user-select: text; -webkit-user-select: text; caret-color: auto; }
 b { font-weight: 400; }
@@ -69,6 +71,10 @@ body.still #signs canvas { animation: none; }
   background: var(--ink); opacity: 0; pointer-events: none;
 }
 #line.on { opacity: 1; }
+/* The hole in the kitchen wall is where the line would be. */
+@media (max-width: 900px) { body[data-stage="house"] #line { top: auto; bottom: 42px; } }
+/* And over the smallest fence there may be an eye. */
+body:is([data-stage="slits"], [data-stage="body"]) #line { top: auto; bottom: 42px; }
 
 /* How far along the act is: the grass grows, and a sheep walks at its edge. */
 #way { position: relative; height: 9px; background: #1f1b2a; }
@@ -139,6 +145,10 @@ body.still #signs canvas { animation: none; }
 #asleep { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 18px; background: #05040c; font-size: 45px; animation: wake 3s; }
 #asleep p + p { font-size: 27px; color: var(--dim); margin-bottom: 30px; }
 #choice { outline: none; }
+#choice p { padding: 0 18px; text-align: center; }
+#tally small { font-size: 48px; margin-left: 6px; vertical-align: 24px; }
+#fork p { position: absolute; bottom: 12%; width: 100%; text-align: center; font-size: 36px; }
+#night #fork button { position: absolute; padding: 0; background: none; }
 body.falling.still #bar, body.falling.still #line { transform: none; opacity: 0; transition: opacity 2s; }
 body.falling { background: #05040c; }
 body.falling #bar, body.falling #line { transform: translateY(-50vh) rotate(25deg) scale(0); transition: transform 5s cubic-bezier(0.7, 0, 1, 0.6) 1.2s; }
@@ -189,6 +199,8 @@ body.falling #bar, body.falling #line { transform: translateY(-50vh) rotate(25de
 body.still #morning, body.still #asleep { animation: none; }
 @media (prefers-reduced-motion: reduce) { #morning, #asleep, #signs canvas { animation: none; } }
 
+.flying { position: fixed; left: 0; top: 0; z-index: 9; pointer-events: none; }
+#view .rise { color: #ffd766; }
 .gain { position: absolute; z-index: 3; display: flex; align-items: center; gap: 6px; pointer-events: none; font-size: 36px; font-weight: inherit; color: var(--fleece); text-shadow: 3px 3px 0 #2a2536; animation: rise 1.6s steps(16) forwards; }
 #view .spent { color: #e8bda9; }
 @keyframes rise { 60% { opacity: 1; } to { opacity: 0; transform: translateY(-42px); } }

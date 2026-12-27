@@ -1,5 +1,5 @@
 // The last act. Every sheep is a universe. Two of the same size make a bigger one, until the ground gives way.
-import { fmt, has, per, upgradeOffers, type Act, type Base, type Offer, type Upgrade, secs } from './act.ts'
+import { fmt, has, NO_CHEESE, per, upgradeOffers, type Act, type Base, type Offer, type Upgrade, secs } from './act.ts'
 
 export interface Ewe { id: number; level: number; x: number; y: number; tx: number; ty: number; wait: number; held?: boolean; kind?: 'black' | 'ram' }
 export interface Dream extends Base {
@@ -17,12 +17,14 @@ export interface Dream extends Base {
 export const TOO_MUCH = 19
 export const FALL_SECONDS = 7
 
-const FORK: Upgrade[] = [
+const UPGRADES: Upgrade[] = [
+  { id: 'starlight', name: 'Starlight', effect: 'Fleece is worth three times as much', wool: 9000, at: 4 },
+  { id: 'drift', name: 'Familiar faces', effect: 'Equal sheep find each other', wool: 60000, at: 6 },
   { id: 'twins', name: 'Twins', effect: 'Lambs come two at a time', wool: 0, sheep: 4, at: 5, not: 'giants' },
   { id: 'giants', name: 'Heavy lambs', effect: 'One lamb in ten is three sizes bigger', wool: 0, sheep: 4, at: 5, not: 'twins' },
 ]
 
-export const newDream = (day: number, _wool = 0): Dream => ({
+export const newDream = (day: number): Dream => ({
   day, time: 0, wool: 0, upgrades: [], next: 2, due: 3, sooner: 0, deeper: 0, fence: 0, pairing: 0, broken: 0, endless: false,
   flock: [{ id: 1, level: 0, x: 0.5, y: 0.6, tx: 0.5, ty: 0.6, wait: 2 }],
 })
@@ -101,15 +103,13 @@ function offers(s: Dream): Offer<Dream>[] {
     buy: (s) => { s.deeper++; for (const e of s.flock) e.level = Math.max(e.level, s.deeper) },
   })
   if (top >= 3 && s.fence < 3) list.push({ id: 'fence', name: 'Push the fence', effect: 'Room for four more', wool: Math.round(900 * 40 ** s.fence), cheese: 0, buy: (s) => { s.fence++ } })
-  if (top >= 4 && !has(s, 'starlight')) list.push({ id: 'starlight', name: 'Starlight', effect: 'Fleece is worth three times as much', wool: 9000, cheese: 0, buy: (s) => { s.upgrades.push('starlight') } })
-  if (top >= 6 && !has(s, 'drift')) list.push({ id: 'drift', name: 'Familiar faces', effect: 'Equal sheep find each other', wool: 60000, cheese: 0, buy: (s) => { s.upgrades.push('drift') } })
-  list.push(...upgradeOffers(s, FORK, top))
+  list.push(...upgradeOffers(s, UPGRADES, top))
   return list
 }
 
 export const dream: Act<Dream> = {
   tick, offers, room,
-  cheese: () => 0, payCheese: () => {}, cheeseRate: () => null,
+  ...NO_CHEESE,
   spare: (s) => s.flock.length - 1,
   // The smallest ones go.
   paySheep(s, n) { s.flock.sort((a, b) => b.level - a.level).splice(s.flock.length - n) },

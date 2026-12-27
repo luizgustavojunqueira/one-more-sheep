@@ -1,14 +1,14 @@
-import { fmt, has, hash, noise, type Row } from './act.ts'
-import { FIELDS, count, fetch, fleeceValue, idle, shear, strayWool, type Farm } from './farm.ts'
-import { Layer, PIXEL, Slow, daylight, strips, type At, type Job, type Spot, type View } from './view.ts'
+import { fmt, has, hash, nearest, noise, type Row } from './act.ts'
+import { FIELDS, LUCKY, SWATHE, count, fetch, idle, RIPE_SECONDS, ripen, shear, strayWool, type Farm } from './farm.ts'
+import { Layer, PIXEL, Slow, Wave, daylight, fit, still, strips, tint, type At, type Job, type Spot, type View } from './view.ts'
 import { drawing } from './icons.ts'
-import { WINDOWS, belled, building, curly, dog, duck, horned, person, sheep, tree, type Building, type Plant } from './sprites.ts'
+import { WINDOWS, belled, building, curly, dog, duck, gilded, horned, lying, make, person, sheep, tree, type Building, type Plant } from './sprites.ts'
 import { Scenery } from './scenery.ts'
 
 const REACH = 34
 
 interface Rect { x: number; y: number; w: number; h: number }
-interface Beast { x: number; y: number; tx: number; ty: number; wait: number; look: 'l' | 'r'; hop: number; born: number; phase: number }
+interface Beast { x: number; y: number; tx: number; ty: number; wait: number; look: 'l' | 'r'; hop: number; born: number; phase: number; u?: number; v?: number; u0?: number; v0?: number }
 interface Prop { x: number; y: number; size: number; kind: Plant | Building; field: number; img?: HTMLCanvasElement; made?: number }
 
 const WILD = new Set<string>(['oak', 'fruit', 'pine', 'bush', 'hay'])
@@ -31,6 +31,13 @@ function layout(mirror: boolean) {
 }
 
 const GRASS = [[126, 182, 88], [138, 190, 92], [120, 178, 98], [146, 192, 90], [118, 172, 84], [134, 184, 102], [152, 190, 96], [124, 184, 92], [112, 166, 96], [142, 186, 88], [130, 180, 94]]
+
+/** A cheese seen from the front, from white to ripe. */
+const wheel = (d: number, ripe: number) => make(`cheese ${d} ${ripe}`, d, d, (g) => {
+  g.fillStyle = ['#f6efdc', '#f2dda0', '#eebf5a', '#e8932c'][ripe]
+  if (d < 4) g.fillRect(0, 0, d, d); else { g.fillRect(1, 0, d - 2, d); g.fillRect(0, 1, d, d - 2) }
+  g.fillStyle = 'rgba(90,50,20,.35)'; g.fillRect(d > 3 ? 1 : 0, d - 1, d > 3 ? d - 2 : d, 1)
+})
 
 export class FarmView implements View<Farm> {
   hint = 'Shear'
@@ -99,9 +106,9 @@ export class FarmView implements View<Farm> {
   load(s: Farm) {
     this.s = s
     Object.assign(this, layout(s.day % 2 === 0))
-    this.beasts = []; this.crew = []; this.bits = []; this.going = []
+    this.beasts = []; this.crew = []; this.bits = []; this.naps = []
     this.cam.scale = 0
-    this.painted = s.fields; this.slid = 1; this.fence = this.land; this.open = -1
+    this.painted = s.fields; this.slid = 1; this.fence = this.land; this.open = -1; this.shrunk = 1
     this.ground.forget()
     this.plant()
   }
@@ -139,6 +146,19 @@ export class FarmView implements View<Farm> {
     this.props.sort((a, b) => a.y - b.y)
   }
 
+  private wave = new Wave()
+  /** Each purchase works somewhere: at its own building, with the crew, or on the land. */
+  bought(id: string) {
+    const { cam, canvas, land } = this, W = canvas.width, H = canvas.height
+    if (!cam.scale || id === 'field' || id === 'sheep') return null
+    const own = this.yard().find((o) => o.name === id), house = this.props.find((p) => p.kind === 'home')!, man = this.crew[this.crew.length - 1]
+    const at = own ? { x: own.x, y: own.y - own.size / 2 } : ['shepherd', 'crew1', 'gold'].includes(id) && man ? { x: man.x, y: man.y - 0.3 } : ['clover1', 'dog'].includes(id) ? { x: house.x, y: house.y } : { x: land.x + land.w / 2, y: land.y + land.h / 2 }
+    const x = (at.x - cam.x) * cam.scale + W / 2, y = (at.y - cam.y) * cam.scale + H / 2
+    this.ground.spread(x, y)
+    this.wave.start(x, y)
+    return { x: x * PIXEL, y: y * PIXEL }
+  }
+
   /** What has been bought for the yard stands in a row beside the house, as far as there is land. */
   private yard(): { x: number; y: number; name: string; size: number }[] {
     const { s, land, scenery } = this, house = this.props.find((p) => p.kind === 'home')!, way = s.day % 2 ? 1 : -1
@@ -164,14 +184,23 @@ export class FarmView implements View<Farm> {
   /** Cuts whichever full fleece is nearest the shears, one at a time. */
   private work() {
     if (!this.mouse || !this.cam.scale || this.s.hand < 1) return
+    // The big shears wait until they can take a whole swathe.
+    const wide = has(this.s, 'shears2')
+    if (wide && this.s.hand < SWATHE) return
     const p = this.toWorld(this.mouse.x, this.mouse.y), size = this.beastSize / this.cam.scale
-    let best = -1, near = REACH / PIXEL / this.cam.scale + size * 0.3
+    const reach = REACH / PIXEL / this.cam.scale + size * 0.3
+    let best = -1, near = reach
+    const under: [number, number][] = []
     for (let i = 0; i < Math.min(count(this.s), this.beasts.length); i++) {
-      if (this.s.coats[i] < 1) continue
+      if (this.s.coats[i] < (has(this.s, 'shears2') ? 0.5 : 1)) continue
       const b = this.beasts[i], d = Math.hypot(b.x - p.x, b.y - size * 0.4 - p.y)
+      if (d < reach) under.push([d, i])
       if (d < near) { near = d; best = i }
     }
-    if (best >= 0) this.cut(best)
+    if (!wide) { if (best >= 0) this.cut(best); return }
+    if (!under.length) return
+    for (const [, i] of under.sort((a, b) => a[0] - b[0]).slice(0, SWATHE)) this.cut(i)
+    this.s.hand = 0; this.sweep = 0.25
   }
 
   /** The same, for people without a pointer. */
@@ -180,11 +209,20 @@ export class FarmView implements View<Farm> {
     this.cut(this.s.coats.indexOf(Math.max(...this.s.coats)))
   }
 
+  private sweep = 0 // seconds the swathe just cut stays lit
   private cut(i: number) {
-    const plain = this.s.coats[i] * fleeceValue(this.s) * (has(this.s, 'gold') ? 3 : 1), got = shear(this.s, i, true)
+    const lucky = i === this.s.golden, b = this.beasts[i], got = shear(this.s, i, true)
     if (!got) return
-    const lucky = got > plain * 1.5
-    this.puff(i, lucky ? 16 : 7, lucky)
+    this.puff(i, lucky ? 24 : 7, lucky)
+    if (lucky && b) {
+      // Its neighbours are ready at once, and show it.
+      const near = this.beasts.map((o, k) => [Math.hypot(o.x - b.x, o.y - b.y), k]).filter(([, k]) => k !== i).sort((p, q) => p[0] - q[0]).slice(0, LUCKY).map(([, k]) => k)
+      ripen(this.s, near)
+      for (const k of near) this.puff(k, 3, true)
+      const at = this.whereIs(i)
+      this.onShear(got, -2, { x: at[0] * PIXEL, y: at[1] * PIXEL })
+      return
+    }
     this.onShear(got, i)
   }
 
@@ -213,35 +251,45 @@ export class FarmView implements View<Farm> {
     this.open = 0
     return new Promise<void>((done) => { this.left = done })
   }
-  /** On the last night they hop the fence and go off down the road. */
-  private going: Beast[] = []
-  nodeAt(x: number, y: number) {
-    let best = -1, near = 16
-    this.beasts.forEach((b, i) => { const [u, v] = this.whereIs(i), d = Math.hypot(u - x, v - y); if (b && d < near) { near = d; best = i } })
-    return best
-  }
+  /** On the last night: those asleep, each where it lay down. */
+  private naps: Beast[] = []
+  /** One of them, for a snore. */
+  snore(): [number, number] | null { const b = this.naps[Math.floor(Math.random() * this.naps.length)], { cam, canvas } = this; return b ? [(b.x - cam.x) * cam.scale + canvas.width / 2, (b.y - cam.y) * cam.scale + canvas.height / 2 - this.beastSize * 0.6] : null }
+  nodeAt(x: number, y: number) { return nearest(this.beasts.length, Infinity, (i) => { const [u, v] = this.whereIs(i); return Math.hypot(u - x, v - y) }) }
   whereIs(i: number): [number, number] {
     const b = this.beasts[i], { cam, canvas } = this
     return b ? [(b.x - cam.x) * cam.scale + canvas.width / 2, (b.y - cam.y) * cam.scale + canvas.height / 2 - this.beastSize * 0.4] : [-99, -99]
   }
-  /** Lets go of some, starting with those around one of them. The land shrinks to what the rest need. */
+  /** Some lie down, starting with those around one of them. The land shrinks to what the rest need. */
   send(n: number, first: number) {
     const at = this.beasts[first] ?? this.beasts[0]
     if (!at) return
     this.beasts.sort((a, b) => Math.hypot(b.x - at.x, b.y - at.y) - Math.hypot(a.x - at.x, a.y - at.y))
-    this.going.push(...this.beasts.splice(Math.max(1, this.beasts.length - n)))
-    if (this.s.fields < this.painted) { this.painted = this.s.fields; this.fence = this.land; this.slid = 1 }
+    this.naps.push(...this.beasts.splice(Math.max(1, this.beasts.length - n)))
+    const { x, y, w, h } = this.fence
+    this.painted = this.s.fields; this.slid = 1
+    this.shrunk = still() ? 1 : 0; this.wider = { x, y, w, h }
+    for (const b of this.beasts) { b.u = b.u0 = Math.max(0.03, Math.min(0.97, (b.x - x) / w)); b.v = b.v0 = Math.max(0.05, Math.min(0.98, (b.y - y) / h)) }
+    // The rest close the gap: each keeps its place among the others, only spread out more evenly.
+    const all = [...this.beasts].sort((a, b) => a.u0! - b.u0!), tall = Math.max(1, Math.round(Math.sqrt((all.length * h) / w))), even = (k: number, of: number) => 0.04 + (0.92 * (k + 0.5)) / of
+    all.forEach((b, k) => { b.u = b.u0! * 0.25 + even(k, all.length) * 0.75 })
+    for (let k = 0; k < all.length; k += tall) { const row = all.slice(k, k + tall).sort((a, b) => a.v0! - b.v0!); row.forEach((b, q) => { b.v = b.v0! * 0.25 + (0.1 + even(q, row.length) * 0.88) * 0.75 }) }
+    if (still()) this.herd(0)
   }
-  private walkOff(dt: number) {
-    const { cam, fence } = this, end = cam.y + this.canvas.height / 2 / cam.scale + 1.5, pace = Math.max(1.6, fence.h * 0.3)
-    this.going = this.going.filter((b) => b.y < end)
-    this.going.forEach((b, i) => {
-      const tx = this.scenery.roadX(b.y + 1) + (hash(i, 5) - 0.5) * 0.9, d = Math.hypot(tx - b.x, 1) || 1, line = fence.y + fence.h
-      b.hop = Math.max(0, b.hop - dt); b.phase += dt * 1.7
-      if (b.y < line && b.y + pace * dt * 6 > line && b.hop === 0) b.hop = 0.25
-      b.look = tx < b.x ? 'l' : 'r'
-      b.x += ((tx - b.x) / d) * pace * dt; b.y += (1 / d) * pace * dt
-    })
+  private shrunk = 1 // how far the fence has come in, from 0 to 1
+  private wider: Rect = { x: 0, y: 0, w: 1, h: 1 } // where it was before that
+  /** The fence comes in and takes everyone along, so that nobody is ever left outside. */
+  private herd(dt: number) {
+    this.shrunk = Math.min(1, this.shrunk + dt / 0.8)
+    const k = this.shrunk * this.shrunk * (3 - 2 * this.shrunk), a = this.wider, b = this.land, mix = (p: number, q: number) => p + (q - p) * k
+    const f = this.fence = this.shrunk === 1 ? b : { x: mix(a.x, b.x), y: mix(a.y, b.y), w: mix(a.w, b.w), h: mix(a.h, b.h) }
+    for (const o of this.beasts) {
+      const x = f.x + mix(o.u0 ?? 0.5, o.u ?? 0.5) * f.w, y = f.y + mix(o.v0 ?? 0.5, o.v ?? 0.5) * f.h
+      if (Math.abs(x - o.x) > 0.002) o.look = x < o.x ? 'l' : 'r'
+      o.x = x; o.y = y; o.phase += dt * 1.7; o.born = 99; o.hop = Math.max(0, o.hop - dt)
+      // Still on their way, to whoever draws them.
+      o.tx = x + (this.shrunk < 1 ? 0.1 : 0); o.ty = y; o.wait = Math.random() * 2
+    }
   }
   private gate() {
     const { fence } = this, y = fence.y + fence.h, half = Math.max(0.9, 9 / this.cam.scale)
@@ -278,7 +326,7 @@ export class FarmView implements View<Farm> {
 
   private slide(dt: number) {
     if (this.slid >= 1) return
-    this.slid = Math.min(1, document.body.classList.contains('still') ? 1 : this.slid + dt / 1.3)
+    this.slid = Math.min(1, still() ? 1 : this.slid + dt / 1.3)
     const a = this.owned[this.painted - 2], b = this.owned[this.painted - 1], k = this.slid * this.slid * (3 - 2 * this.slid)
     const mix = (p: number, q: number) => p + (q - p) * k, x = mix(a.x, b.x), y = mix(a.y, b.y)
     this.fence = this.slid === 1 ? b : { x, y, w: mix(a.x + a.w, b.x + b.w) - x, h: mix(a.y + a.h, b.y + b.h) - y }
@@ -288,6 +336,13 @@ export class FarmView implements View<Farm> {
 
   private move(dt: number) {
     const { s, fence: land } = this, n = count(s)
+    // They line up at the door of the shed, a few at a time.
+    const shed = has(s, 'crew2') ? this.yard().find((o) => o.name === 'crew2') : null
+    if (shed) for (let k = 0; k < 7 && k + 2 < this.beasts.length; k++) {
+      const b = this.beasts[k + 2], turn = (this.clock * 0.7 + k) % 7
+      b.wait = 1
+      if (turn > 6) { b.tx = shed.x + (shed.x > land.x + land.w / 2 ? -1 : 1) * 1.5; b.ty = Math.min(land.y + land.h - 0.1, shed.y + 1.2) } else { b.tx = shed.x; b.ty = Math.min(land.y + land.h - 0.1, shed.y + 0.25 + (6 - turn) * 0.42) }
+    }
     if (this.beasts.length > n) this.beasts.length = n
     while (this.beasts.length < n) {
       const parent = this.beasts[Math.floor(Math.random() * this.beasts.length)]
@@ -299,11 +354,11 @@ export class FarmView implements View<Farm> {
     }
     // Restored saves arrive all at once, so scatter them instead of stacking.
     if (this.cam.scale === 0) for (const b of this.beasts) { b.x = b.tx = land.x + (0.1 + Math.random() * 0.8) * land.w; b.y = b.ty = land.y + (0.2 + Math.random() * 0.75) * land.h; b.born = 99 }
-    const still = n >= 900
+    const many = n >= 900
     for (const b of this.beasts) {
       b.born += dt; b.hop = Math.max(0, b.hop - dt)
       const dx = b.tx - b.x, dy = b.ty - b.y, d = Math.hypot(dx, dy)
-      if (d > 0.05 && !still) {
+      if (d > 0.05 && !many) {
         const lost = b.x < land.x || b.x > land.x + land.w || b.y < land.y || b.y > land.y + land.h
         const v = Math.min(d, (lost ? 4 : 0.55) * dt)
         b.x += (dx / d) * v; b.y += (dy / d) * v; b.phase += dt
@@ -340,7 +395,7 @@ export class FarmView implements View<Farm> {
   /** The land and everything around it, as seen from `cam`. */
   private *paintGround(g: CanvasRenderingContext2D, cam: At): Job {
     const { land, plots, scenery } = this, own = this.s.fields, { width: W, height: H } = g.canvas
-    const clover = has(this.s, 'clover2') ? 2 : has(this.s, 'clover1') ? 1 : 0
+    const clover = has(this.s, 'clover1') ? 2 : 0
     // The river only depends on the column, so its slope is worked out once for each.
     const river: number[] = [], lean: number[] = []
     for (let i = 0; i < W; i++) { const x = (i - W / 2) / cam.scale + cam.x; river[i] = scenery.riverY(x); lean[i] = 1 / Math.hypot(1, (scenery.riverY(x + 0.05) - river[i]) / 0.05) }
@@ -357,11 +412,11 @@ export class FarmView implements View<Farm> {
         const d = over ? 0 : (n > 0.93 ? 14 : n < 0.06 ? -14 : 0) + (lump > 0.62 ? 4 : 0)
         px[o] = c[0] + d; px[o + 1] = c[1] + d; px[o + 2] = c[2] + d; px[o + 3] = 255
         if (!clover || over || k < 0 || k >= own) continue
-        // Richer soil is a deeper green, and clover flowers wherever it was sown.
-        if (clover > 1) { px[o] -= 20; px[o + 1] -= 2; px[o + 2] -= 16 }
+        // A deeper green, with flowers wherever it was sown.
+        { px[o] -= 20; px[o + 1] -= 2; px[o + 2] -= 16 }
         const small = cam.scale > 30 ? 1 : 0, bloom = hash(i >> small, j >> small)
         // In patches, the way it grows.
-        if (bloom > (clover > 1 ? 0.95 : 0.965) && noise(x * 0.9, y * 0.9) > 0.55) { const pink = hash(j >> small, i >> small) > 0.6; px[o] = 244; px[o + 1] = pink ? 176 : 242; px[o + 2] = pink ? 196 : 232 }
+        if (bloom > 0.95 && noise(x * 0.9, y * 0.9) > 0.55) { const pink = hash(j >> small, i >> small) > 0.6; px[o] = 244; px[o + 1] = pink ? 176 : 242; px[o + 2] = pink ? 196 : 232 }
       }
     })
     yield* scenery.details(g, W, H, cam, (x, y) => x > land.x && x < right && y > land.y && y < bottom)
@@ -399,27 +454,28 @@ export class FarmView implements View<Farm> {
 
   frame(dt: number) {
     const { canvas, ctx } = this
-    const W = Math.ceil(canvas.clientWidth / PIXEL), H = Math.ceil(canvas.clientHeight / PIXEL)
+    const [W, H] = fit(canvas)
     if (!W || !H) return
-    if (canvas.width !== W || canvas.height !== H) { canvas.width = W; canvas.height = H }
     this.slide(dt)
-    if (this.open >= 0) this.rush(dt); else { this.move(dt); this.work() }
-    this.clock += dt
-    this.walkOff(dt)
+    if (this.open >= 0) this.rush(dt); else if (this.shrunk < 1) this.herd(dt); else { this.move(dt); this.work() }
+    this.clock += dt; this.sweep = Math.max(0, this.sweep - dt)
+    this.wave.step(dt, W, H)
+    if (this.wave.on) this.beasts.forEach((b, i) => { if (!b.hop) { const [x, y] = this.whereIs(i); if (this.wave.hits(x, y)) b.hop = 0.25 } })
 
     const { land, cam } = this
     // Leaves a strip on every side for the sign that sells the next field.
     // While the house stands on the back fence, its roof has to fit as well.
-    const roof = this.props.find((p) => p.kind === 'home')!, head = Math.max(0.35, land.y - roof.y + roof.size)
-    const scale = Math.min((W - 24) / land.w, (H - 56) / (land.h + head))
-    const cx = land.x + land.w / 2, cy = land.y + (land.h - head) / 2
-    const ease = cam.scale ? 1 - Math.exp(-dt * 2.2) : 1
-    cam.scale += (scale - cam.scale) * ease; cam.x += (cx - cam.x) * ease; cam.y += (cy - cam.y) * ease
+    const roof = this.props.find((p) => p.kind === 'home')!
+    const whole = (l: Rect) => { const head = Math.max(0.35, l.y - roof.y + roof.size); return { scale: Math.min((W - 24) / l.w, (H - 56) / (l.h + head)), cx: l.x + l.w / 2, cy: l.y + (l.h - head) / 2 } }
+    const { scale, cx, cy } = whole(land)
+    // While the fence comes in, the view stays right behind it.
+    const near = this.shrunk < 1 ? whole(this.fence) : { scale, cx, cy }, ease = cam.scale ? 1 - Math.exp(-dt * (this.shrunk < 1 ? 14 : 2.2)) : 1
+    cam.scale += (near.scale - cam.scale) * ease; cam.x += (near.cx - cam.x) * ease; cam.y += (near.cy - cam.y) * ease
     if (Math.abs(cam.scale / scale - 1) < 0.002) Object.assign(cam, { scale, x: cx, y: cy })
 
     // Painted for where the view is going, since that is where it stays.
     const goal = { x: cx, y: cy, scale }
-    this.ground.update(W, H, [W, H, cx.toFixed(2), cy.toFixed(2), scale.toFixed(2), this.s.fields, has(this.s, 'clover1'), has(this.s, 'clover2')].join(), goal, (g) => this.paintGround(g, goal))
+    this.ground.update(W, H, [W, H, cx.toFixed(2), cy.toFixed(2), scale.toFixed(2), this.s.fields, has(this.s, 'clover1')].join(), goal, (g) => this.paintGround(g, goal))
     ctx.fillStyle = '#5c8c4e'; ctx.fillRect(0, 0, W, H)
     this.ground.draw(ctx, cam)
     const X = (x: number) => Math.round((x - cam.x) * cam.scale + W / 2)
@@ -452,7 +508,7 @@ export class FarmView implements View<Farm> {
 
     const lit: [number, number, number][] = []
     // A large flock is put together pixel by pixel and drawn as one picture: a thousand separate ones are slow.
-    const many = this.beasts.length > 120, until = performance.now() + 1.2
+    const many = this.beasts.length + this.naps.length > 120, until = performance.now() + 1.2
     if (many) this.layer.clear(W, H)
     this.used = 0
     for (const p of this.props) {
@@ -487,20 +543,35 @@ export class FarmView implements View<Farm> {
       this.item(y, img, X(x) - (img.width >> 1), Y(y) - img.height, img.width, img.height)
     }
     const helper = person(Math.round(size * 1.15))
-    for (const c of this.crew) this.item(c.y, helper, X(c.x) - (helper.width >> 1), Y(c.y) - helper.height, helper.width, helper.height)
-    for (const b of this.going) { const img = sheep(size, 3, Math.floor(b.phase * 5) % 2, b.look, false), up = Math.sin((b.hop / 0.25) * Math.PI) * size * 0.8; this.item(b.y, img, X(b.x) - (img.width >> 1), Y(b.y) - img.height - Math.round(up), img.width, img.height) }
+    const lad = has(this.s, 'hut') ? person(Math.max(4, Math.round(size * 0.8))) : null
+    for (const c of this.crew) {
+      this.item(c.y, helper, X(c.x) - (helper.width >> 1), Y(c.y) - helper.height, helper.width, helper.height)
+      if (lad) this.item(c.y + 0.02, lad, X(c.x) - helper.width, Y(c.y) - lad.height + 1, lad.width, lad.height)
+    }
+    // Cheeses on a shelf by the cellar, which turn from white to orange as they ripen.
+    const cellar = this.yard().find((o) => o.name.startsWith('cellar'))
+    if (cellar && this.s.wheels.length) {
+      const d = Math.max(2, Math.round(cam.scale * 0.13)), rows = 6
+      this.s.wheels.slice(0, 24).forEach((w, i) => {
+        const k = Math.min(3, Math.floor((w.age / RIPE_SECONDS) * 3))
+        this.item(cellar.y + 0.3 + Math.floor(i / rows) * 0.01, wheel(d, k), X(cellar.x - 0.45) + (i % rows) * (d + 1), Y(cellar.y + 0.1) + Math.floor(i / rows) * (d + 1), d, d)
+      })
+    }
+    for (const b of this.naps) { const x = X(b.x), y = Y(b.y); if (x < -size || y < 0 || x > W + size || y > H + size) continue; const img = lying(sheep(size, 3, 0, b.look, false)); this.item(b.y, img, x - (img.width >> 1), y - img.height, img.width, img.height) }
     for (let i = 0; i < this.beasts.length; i++) {
       const b = this.beasts[i], coat = this.s.coats[i] ?? 0
-      const long = 1 + Math.max(0, Math.min(2, coat - 1)) * 0.12
+      const long = 1 + Math.max(0, Math.min(2, coat - 1)) * 0.3
       const w = b.born < 12 ? Math.max(4, Math.round(size * (0.55 + (0.45 * b.born) / 12))) : Math.round(size * long)
       const walking = Math.abs(b.tx - b.x) + Math.abs(b.ty - b.y) > 0.06
       let img = sheep(w, coat < 0.35 ? 0 : coat < 0.7 ? 1 : coat < 1 ? 2 : 3, walking ? Math.floor(b.phase * 5) % 2 : 0, t > 0.985 ? 'f' : b.look, this.s.day > 1 && i === 1)
       if (t <= 0.985 && w >= 8) {
         if (coat >= 1 && has(this.s, 'merino')) img = curly(img)
-        if (i % 9 === 2 && has(this.s, 'ram')) img = horned(img, b.look === 'l')
+        if (i % 5 === 2 && has(this.s, 'merino')) img = horned(img, b.look === 'l')
         else if (i % 3 === 0 && has(this.s, 'dairy')) img = belled(img, b.look === 'l')
       }
-      this.item(b.y, img, X(b.x) - (w >> 1), Y(b.y) - img.height, w, img.height, b.hop > 0 ? Math.round(Math.sin((b.hop / 0.25) * Math.PI) * size * 0.18) : 0)
+      if (i === this.s.golden) img = gilded(img)
+      // Whoever is still up is never hidden behind the sleepers.
+      this.item(b.y + (this.naps.length ? 0.6 : 0), img, X(b.x) - (w >> 1), Y(b.y) - img.height, w, img.height, b.hop > 0 ? Math.round(Math.sin((b.hop / 0.25) * Math.PI) * size * 0.18) : 0)
     }
     const { items, order } = this
     if (order.length !== this.used) { order.length = 0; for (let i = 0; i < this.used; i++) order.push(i) }
@@ -539,6 +610,7 @@ export class FarmView implements View<Farm> {
       ctx.fillRect(Math.round(X(home.x) + hs * (0.25 + 0.16 * k + 0.03 * Math.sin(k * 9 + i))), Math.round(Y(home.y) - hs * (0.86 + 0.5 * k)), w, w)
     }
 
+    this.wave.draw(ctx)
     const lost = this.strayAt()
     if (lost) {
       const img = sheep(Math.round(size * 1.5), 3, Math.floor(this.s.stray * -3) % 2, lost.look, false), y = Math.round(lost.y - img.height - Math.abs(Math.sin(this.s.stray * 4)) * size * 0.25)
@@ -551,11 +623,9 @@ export class FarmView implements View<Farm> {
       for (const p of this.bits) if (!!p.gold === gold) ctx.fillRect(X(p.x), Y(p.y), gold ? bit * 2 : bit, gold ? bit * 2 : bit)
     }
 
-    ctx.globalCompositeOperation = 'multiply'
-    ctx.fillStyle = color; ctx.fillRect(0, 0, W, H)
-    ctx.globalCompositeOperation = 'source-over'
-    // The night shift carries lanterns.
-    if (has(this.s, 'crew3') && this.open < 0) for (const c of this.crew) {
+    tint(ctx, color)
+    // Late in the day the crew carries lanterns.
+    if (has(this.s, 'crew2') && this.open < 0 && t > 0.7) for (const c of this.crew) {
       const x = X(c.x) + Math.round(size * 0.35), y = Y(c.y) - Math.round(size * 0.45), n = Math.max(1, Math.round(size / 9))
       ctx.fillStyle = 'rgba(255,215,102,.2)'; ctx.fillRect(x - n * 2, y - n, n * 5, n * 3); ctx.fillRect(x - n, y - n * 2, n * 3, n * 5)
       ctx.fillStyle = '#ffd766'; ctx.fillRect(x, y, n, n)
@@ -566,8 +636,9 @@ export class FarmView implements View<Farm> {
     if (this.mouse) {
       const R = REACH / PIXEL
       ctx.fillStyle = has(this.s, 'gold') ? '#ffd766' : '#fff'
-      // Two blades, two rings.
-      if (has(this.s, 'shears2')) for (let a = 0; a < 48; a++) if (mod(a, 4) >= 2) ctx.fillRect(Math.round(this.mouse.x + Math.cos((a / 24) * Math.PI) * (R - 3)), Math.round(this.mouse.y + Math.sin((a / 24) * Math.PI) * (R - 3)), 1, 1)
+      // The second ring closes as the big shears get ready for the next pass.
+      if (this.sweep) { ctx.fillStyle = `rgba(255,253,244,${(this.sweep * 2).toFixed(2)})`; ctx.beginPath(); ctx.arc(this.mouse.x, this.mouse.y, R, 0, 7); ctx.fill(); ctx.fillStyle = has(this.s, 'gold') ? '#ffd766' : '#fff' }
+      if (has(this.s, 'shears2')) for (let a = 0; a < 48 * Math.min(1, this.s.hand / SWATHE); a++) if (mod(a, 4) >= 2) ctx.fillRect(Math.round(this.mouse.x + Math.cos((a / 24) * Math.PI) * (R - 3)), Math.round(this.mouse.y + Math.sin((a / 24) * Math.PI) * (R - 3)), 1, 1)
       for (let a = 0; a < 48; a++) if (mod(a, 4) < 2) ctx.fillRect(Math.round(this.mouse.x + Math.cos((a / 24) * Math.PI) * R), Math.round(this.mouse.y + Math.sin((a / 24) * Math.PI) * R), 1, 1)
       ctx.fillRect(Math.round(this.mouse.x), Math.round(this.mouse.y), 1, 1)
     }

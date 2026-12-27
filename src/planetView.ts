@@ -1,11 +1,11 @@
-import { fill, fmt, has, hash, noise, type Row } from './act.ts'
+import { fill, fmt, has, hash, nearest, noise, type Row } from './act.ts'
 import {
-  BARK, CITIES, COLS, CONT, FULL, GIFTS, HOME, LAND, MAX_PUSHES, MOVE_SECONDS, NEEDS, PLACES, RAID_SECONDS, RING, ROWS, SOUTH,
-  aim, atGates, canStorm, citiesOf, choosing, forward, guarded, open, planet, price, push, ready, storm, won, type Planet, type Sail,
+  BARK, CITIES, COLS, CONT, FORDS, FULL, GIFTS, HOME, LAND, MAX_PUSHES, MOVE_SECONDS, NEEDS, PLACES, RAID_SECONDS, RING, ROWS, SOUTH,
+  aim, atGates, canStorm, citiesOf, choosing, forward, guarded, open, planet, price, push, ready, storm, target, won, type Planet, type Sail,
 } from './planet.ts'
 import { along, route, sea, type Route } from './route.ts'
-import { coated, dog, sheep, tall as leggy } from './sprites.ts'
-import { handheld, Camera, Layer, PIXEL, daylight, fit, tint, type At, type Card, type Job, type Spot, type View } from './view.ts'
+import { belled, coated, dog, lying, sheep, tall as leggy } from './sprites.ts'
+import { handheld, Camera, Layer, PIXEL, Wave, daylight, fit, project, tint, type At, type Card, type Job, type Spot, type View } from './view.ts'
 
 const GROUND: Record<string, number[]> = { g: [126, 172, 92], f: [58, 110, 72], d: [214, 184, 122], i: [206, 222, 232], '.': [62, 116, 150] }
 
@@ -84,10 +84,7 @@ class Herd {
   }
   draw(ctx: CanvasRenderingContext2D, now: At, step: number) {
     const { image, at } = this.shots[step % STEPS]
-    if (!image) return
-    const k = now.scale / at.scale, { width, height } = image, x = ctx.canvas.width / 2 + (at.x - now.x) * now.scale - (width / 2) * k, y = ctx.canvas.height / 2 + (at.y - now.y) * now.scale - (height / 2) * k
-    ctx.imageSmoothingEnabled = false
-    if (k === 1) ctx.drawImage(image, Math.round(x), Math.round(y)); else ctx.drawImage(image, x, y, width * k, height * k)
+    if (image) project(ctx, now, image, at, image.width, image.height)
   }
 }
 
@@ -110,6 +107,9 @@ function beat(city: number, angle: number) {
   const at = (((angle / Math.PI / 2) % 1) + 1) % 1 * TURNS, i = Math.floor(at) % TURNS
   return way[i] + (way[(i + 1) % TURNS] - way[i]) * (at - Math.floor(at))
 }
+
+/** Wool in the dark, over those who are asleep. */
+const dim = (c: number) => (0xff000000 | (Math.round(((c >> 16) & 255) * 0.72) << 16) | (Math.round(((c >> 8) & 255) * 0.52) << 8) | Math.round((c & 255) * 0.48)) >>> 0
 
 export class PlanetView implements View<Planet> {
   hint = 'Push the flock forward'
@@ -150,7 +150,7 @@ export class PlanetView implements View<Planet> {
     this.ctx = canvas.getContext('2d')!
     this.onMove = onMove
   }
-  load(s: Planet) { this.s = s; this.W = 0; this.pixels = null; this.herd.forget(); this.strays = []; this.mouse = null; this.chosen = -1; this.scene = ''; this.cam.reset() }
+  load(s: Planet) { this.s = s; this.W = 0; this.pixels = null; this.herd.forget(); this.strays = []; this.guides.clear(); this.mouse = null; this.chosen = -1; this.scene = ''; this.cam.reset() }
 
   // cw and ch are the size of a cell when the whole world fits. On a tall screen that leaves sky above and below it.
   private px(i: number) { return this.cam.X(this.ox + ((i % COLS) + 0.5) * this.cw) }
@@ -160,8 +160,8 @@ export class PlanetView implements View<Planet> {
     const [x, y] = this.cam.back(sx, sy)
     return [(x - this.ox) / this.cw, (y - this.oy) / this.ch]
   }
-  /** Shown as a backdrop on the last night, with nothing of its own to press. */
-  backdrop = false
+  /** On the last night: how awake each place is. Whoever is not lies down where they are. */
+  up: number[] | null = null
   whereIs(i: number): [number, number] { return [this.px(i), this.py(i)] }
   nodeAt(x: number, y: number) { return this.under(x, y) }
   pan(dx: number, dy: number) { this.settled = true; this.cam.pan(dx, dy) }
@@ -184,7 +184,7 @@ export class PlanetView implements View<Planet> {
 
   /** Where a push from this point of the screen would take the flock, or null. */
   private aim(x: number, y: number) {
-    const [cx, cy] = this.uv(x, y).map(Math.floor), { way, s } = this, cell = cx < 0 || cy < 0 || cx >= COLS || cy >= ROWS ? -1 : cy * COLS + cx
+    const { way, s } = this, cell = this.under(x, y)
     if (way.cell === cell && this.clock - way.at < 0.15) return way.to
     let to: number[] | null = null
     if (cell >= 0 && ((CONT[cell] < 0 && !has(s, 'rafts')) || s.cover[cell] < 60)) {
@@ -212,9 +212,8 @@ export class PlanetView implements View<Planet> {
   /** The same for cities. A small screen starts with a smaller drawing. */
   private get grown() { return handheld(this.W, this.H) ? Math.max(1, 0.8 * Math.sqrt(this.cam.zoom)) : this.cw >= 3 ? this.life : this.cam.zoom * (this.cw * this.cam.zoom >= 3 ? 5 / 9 : 1) }
   private city(x: number, y: number) {
-    let best = -1, near = (this.touch ? 8 : 6) * Math.max(1, this.grown)
-    for (const i of CITIES.keys()) { const d = Math.hypot(this.px(i) - x, this.py(i) - 2 - y); if (d < near) { near = d; best = i } }
-    return best
+    const all = [...CITIES.keys()]
+    return all[nearest(all.length, (this.touch ? 8 : 6) * Math.max(1, this.grown), (k) => Math.hypot(this.px(all[k]) - x, this.py(all[k]) - 2 - y))] ?? -1
   }
   /** With a mouse a click on a city storms it, since pointing has said the rest. By touch it opens. */
   tap(x: number, y: number) {
@@ -230,6 +229,17 @@ export class PlanetView implements View<Planet> {
     return null
   }
   choose(id: string | null) { this.chosen = id ? Number(id.slice(4)) : -1 }
+  private wave = new Wave()
+  /** On the ground it changes, at a city, or at the edge of the flock. */
+  bought(id: string) {
+    const { s, W, H } = this, inside = (i: number) => { const x = this.px(i), y = this.py(i); return x > 9 && y > 9 && x < W - 9 && y < H - 9 }
+    if (!W || id.startsWith('cont')) return null
+    const land = Object.keys(NEEDS).find((k) => NEEDS[k][1] === id), all = LAND.map((_, i) => i).filter(inside)
+    const i = land ? all.find((i) => LAND[i] === land && RING[i].some((j) => s.cover[j] > 0)) ?? all.find((i) => LAND[i] === land) : id === 'loom' ? s.quiet.find(inside) : id === 'bells' ? [...CITIES.keys()].find((i) => guarded(i) && inside(i)) : all.filter((i) => s.cover[i] >= 60)[Math.floor(all.length / 90)]
+    const x = i === undefined ? W / 2 : this.px(i), y = i === undefined ? H / 2 : this.py(i)
+    this.wave.start(x, y)
+    return { x: x * PIXEL, y: y * PIXEL }
+  }
   private attack(i: number) {
     const { s } = this, ok = storm(s, i)
     this.onMove(ok, ok ? undefined : this.missing(i) ?? undefined)
@@ -256,6 +266,12 @@ export class PlanetView implements View<Planet> {
     if (s.quiet.includes(i)) return { rows: [CITIES.get(i)!, 'Nobody is left'] }
     const why = this.missing(i)
     return { rows: this.about(i), choices: [{ icon: 'sheep', name: 'Storm the city', note: why ? fill(why, {}) : '', on: false, off: !!why, act: () => this.attack(i) }] }
+  }
+  /** Storms whatever city it can well afford before pushing on. */
+  help() {
+    const { s } = this, i = target(s).find((i) => canStorm(s, i))
+    if (i !== undefined && ready(s, i) > price(s, i) * 1.2) storm(s, i)
+    if (s.pushes >= 1) this.key()
   }
   key() { const i = forward(this.s); if (i >= 0) this.onMove(push(this.s, i)) }
 
@@ -295,7 +311,8 @@ export class PlanetView implements View<Planet> {
 
   /** Repaints the cells whose wool has grown or gone, for as long as there is time. */
   private paint() {
-    const { world, had } = this, N = LAND.length
+    const { world, had, s } = this, N = LAND.length
+    this.far = PLACES.map((_, c) => !s.opened.includes(c)); this.renewed = new Set(Object.keys(CHANGES).filter((land) => has(s, CHANGES[land])))
     if (!this.pixels) {
       world.width = this.bare.width = FW; world.height = this.bare.height = FH
       this.pixels = new ImageData(FW, FH); this.plain = new ImageData(FW, FH)
@@ -320,21 +337,26 @@ export class PlanetView implements View<Planet> {
     if (!this.pending || ++this.wait < 4) return
     this.pending = false; this.wait = 0; this.band = 6
   }
+  private out(c: number) { return !!this.up && this.up[c] < 1 }
+  /** Which continents nobody has sailed to, and which kinds of land look different by now. Asked once a frame, not once a cell. */
+  private far: boolean[] = []
+  private renewed = new Set<string>()
   /** Everything that decides how a cell looks, in one number. */
   private state(c: number) {
-    const { s } = this, far = CONT[c] >= 0 && !s.opened.includes(CONT[c]), changed = !far && has(s, CHANGES[LAND[c]] ?? '') && (LAND[c] !== '.' || s.cover[c] > 0)
-    return Math.floor(s.cover[c]) + (far ? 256 : changed ? 128 : 0)
+    const { s } = this, far = CONT[c] >= 0 && this.far[CONT[c]], changed = !far && this.renewed.has(LAND[c]) && (LAND[c] !== '.' || s.cover[c] > 0)
+    return Math.floor(s.cover[c]) + (far ? 256 : changed ? 128 : 0) + (this.out(c) ? 512 : 0)
   }
   private cell(c: number) {
     const look = this.had[c] = this.state(c), cover = look & 127, from = look & 256 ? FAR : look & 128 ? NEW : COLOR
     const px = new Uint32Array(this.pixels!.data.buffer), plain = new Uint32Array(this.plain!.data.buffer)
-    for (const o of POINTS[c]) { plain[o] = from[o]; px[o] = cover >= GRAIN[o] ? WOOL[o] : from[o] }
+    for (const o of POINTS[c]) { plain[o] = from[o]; px[o] = cover < GRAIN[o] ? from[o] : look & 512 ? dim(WOOL[o]) : WOOL[o] }
   }
   /** One sheep of the crowd, dressed for where it stands. */
   private one(c: number, pose: number, look: string) {
     const { s, wide } = this
     let img = sheep(wide, 3, pose, look, false)
-    if (has(s, 'coats') && LAND[c] === 'i') img = coated(img)
+    if (LAND[c] === 'i' && has(s, 'coats')) img = coated(img)
+    if (this.out(c)) return lying(img)
     return has(s, 'hooves') ? leggy(img) : img
   }
   /** From close by the wool turns into sheep, here at one step of their shuffle. */
@@ -350,7 +372,7 @@ export class PlanetView implements View<Planet> {
       const [x, y, c] = spots[i]
       // One for each patch, some of them early and some late, so that a flock moves in by ones and twos.
       for (let k = 0; k < (piled && hash(c, 8) > 0.5 ? 2 : 1); k++) if (s.cover[c] > hash(c, 3 + k * 20) * 55) {
-        const f = (step + Math.floor(hash(c, 6 + k) * STEPS)) % STEPS, left = hash(c, 5 + k) > 0.4, img = this.one(c, f % 2, f === 2 && hash(c, 11) > 0.8 ? 'f' : left ? 'r' : 'l')
+        const f = this.out(c) ? 0 : (step + Math.floor(hash(c, 6 + k) * STEPS)) % STEPS, left = hash(c, 5 + k) > 0.4, img = this.one(c, f % 2, f === 2 && hash(c, 11) > 0.8 ? 'f' : left ? 'r' : 'l')
         layer.stamp(img, Math.round(x + (hash(c, 1 + k * 30) - 0.5) * side * 0.7 - wide / 2) + (f > 1 ? hop : 0) * (left ? 1 : -1), Math.round(y + (hash(c, 2 + k * 30) - 0.5) * side * 0.6 - img.height / 2) - (f % 2 ? hop : 0))
       }
       if (i % 48 === 47) yield
@@ -394,8 +416,8 @@ export class PlanetView implements View<Planet> {
       const part = (dx: number, dy: number, w: number, h: number, c: string) => { const l = Math.round(dx * z), t = Math.round(dy * z); dot(x + l, y + t, Math.round((dx + w) * z) - l, Math.round((dy + h) * z) - t, c) }
       const flag = fallen ? '#f7f4ea' : '#d9483b', far = !s.opened.includes(CONT[i])
       // Dogs run circles round their city for as long as it stands, and never get their feet wet.
-      if (guarded(i) && !fallen) for (let k = 0; k < 3; k++) {
-        const a = this.clock * (has(s, 'bells') ? 0.4 : 0.9) + (k * Math.PI * 2) / 3 + i, r = beat(i, a), du = Math.cos(a) * r * this.cw * this.cam.zoom, dv = Math.sin(a) * r * this.ch * this.cam.zoom
+      if (guarded(i) && !fallen && !has(s, 'bells')) for (let k = 0; k < 3; k++) {
+        const a = this.clock * 0.9 + (k * Math.PI * 2) / 3 + i, r = beat(i, a), du = Math.cos(a) * r * this.cw * this.cam.zoom, dv = Math.sin(a) * r * this.ch * this.cam.zoom
         const left = Math.sin(a) > 0, cx = x + Math.round(du), cy = y + Math.round(dv)
         const img = dog(Math.round(8 * this.life), Math.floor(this.clock * 8 + k) % 2, left)
         ctx.drawImage(img, cx - (img.width >> 1), cy - (img.height >> 1))
@@ -407,6 +429,8 @@ export class PlanetView implements View<Planet> {
         if (this.cw * this.cam.zoom < 3) { part(-2, -2, 5, 4, '#5a5c70'); part(-1, -4, 1, 5, '#a9acbf'); part(1, -2, 1, 3, '#8d90a5'); part(-2, -4, 3, 1, '#f7f4ea'); part(0, -3, 3, 1, '#f7f4ea'); continue }
         part(-4, -3, 9, 6, '#5a5c70'); part(-3, -5, 2, 7, '#8d90a5'); part(0, -6, 2, 8, '#a9acbf'); part(3, -4, 1, 6, '#8d90a5')
         part(-4, -6, 4, 2, '#f7f4ea'); part(-1, -8, 4, 3, '#f7f4ea'); part(2, -5, 3, 2, '#e4e1e6')
+        // With looms the lights are on again. Nobody says who turned them on.
+        if (has(s, 'loom')) lights.push([x - 3 * z, y - 2 * z], [x, y - 4 * z], [x + z, y - z], [x + 3 * z, y - 2 * z])
         if (has(s, 'loom')) for (let k = 0; k < 3; k++) { const f = (this.clock * 0.4 + k / 3 + hash(i, 4)) % 1; ctx.globalAlpha = 0.6 * (1 - f); part(1 + f * 5, -9 - f * 9, 2 + f * 2, 2 + f, '#d9d6e2'); ctx.globalAlpha = 1 }
         continue
       }
@@ -426,6 +450,7 @@ export class PlanetView implements View<Planet> {
       lights.push([x + -3 * z, y + -4 * z], [x + 0 * z, y + -5 * z], [x + 1 * z, y + -2 * z], [x + 3 * z, y + -2 * z])
     }
     this.crowds()
+    this.leaders(dt)
     for (const v of s.sails) {
       let way = this.ways.get(v)
       if (!way) this.ways.set(v, (way = route(v.from, v.to)))
@@ -441,10 +466,11 @@ export class PlanetView implements View<Planet> {
         for (let j = 0; j < 2; j++) { const img = this.one(HOME, step, left ? 'l' : 'r'); ctx.drawImage(img, Math.round(x + (j - 0.5) * wide * 0.8 - wide / 2), Math.round(y - img.height / 2) - step) }
       }
     }
+    this.wave.step(dt, W, H); this.wave.draw(ctx)
     tint(ctx, daylight(dusk))
     for (const [x, y] of lights) dot(x, y, Math.max(1, Math.round(z * 0.45)), Math.max(1, Math.round(z * 0.45)), '#ffd766')
 
-    if (this.backdrop) return
+    if (this.up) return
     // Pushes to spare, bottom left.
     const [w, gap, up] = handheld(W, H) ? [9, 13, 20] : [13, 18, 24]
     for (let k = 0; k < MAX_PUSHES; k++) {
@@ -470,8 +496,8 @@ export class PlanetView implements View<Planet> {
 
   /** How close the flock is to being able to pay for a city. Full, a sheep jumps up and down in front of it. */
   private gauge(i: number, x: number, y: number, dot: (x: number, y: number, w: number, h: number, c: string) => void) {
-    if (this.backdrop) return
-    const { s, life } = this, w = Math.round(Math.min(11 * life, 10 * this.grown)), h = Math.max(1, Math.round(this.grown)), top = y + Math.round(4.5 * this.grown), k = Math.min(1, ready(s, i) / price(s, i)), can = canStorm(s, i)
+    if (this.up) return
+    const { s, life } = this, w = Math.round(Math.min(11 * life, 10 * this.grown)), h = Math.max(1, Math.round(this.grown)), top = y + Math.round(4.5 * this.grown), k = Math.min(1, ready(s, i) / price(s, i)), can = k >= 1 && canStorm(s, i)
     dot(x - w / 2 - 1, top - 1, w + 2, h + 2, '#2a2536'); dot(x - w / 2, top, Math.round(w * k), h, can ? '#8ac45f' : '#f7c531')
     if (can) { const hop = Math.abs(Math.sin(this.clock * 5)) * 3 * life, img = sheep(Math.round(9 * life), 3, 0, 'f', false); this.ctx.drawImage(img, Math.round(x - img.width / 2), Math.round(y - 11 * this.grown - img.height - hop)) }
   }
@@ -490,8 +516,8 @@ export class PlanetView implements View<Planet> {
     const { s, strays, ctx, wide, W, H } = this, most = this.cw * this.cam.zoom >= 5.5 ? 46 : 26
     for (let t = 0; t < 3 && strays.length < most; t++) {
       const from = Math.floor(Math.random() * LAND.length)
-      if (s.cover[from] < 60) continue
-      const x = this.px(from), y = this.py(from), list = RING[from].flatMap((i) => RING[i]).filter((i) => s.cover[i] >= 60)
+      if (s.cover[from] < 60 || this.out(from)) continue
+      const x = this.px(from), y = this.py(from), list = RING[from].flatMap((i) => RING[i]).filter((i) => s.cover[i] >= 60 && !this.out(i))
       if (x > 0 && y > 0 && x < W && y < H && list.length) strays.push({ from, to: list[Math.floor(Math.random() * list.length)], k: 0 })
     }
     this.strays = strays.filter((o) => (o.k += dt / 2.6) < 1 && Math.abs((o.from % COLS) - (o.to % COLS)) < 9)
@@ -508,15 +534,19 @@ export class PlanetView implements View<Planet> {
       const x = this.px(a) + (this.px(b) - this.px(a)) * k + dx, y = this.py(a) + (this.py(b) - this.py(a)) * k + dy, step = Math.floor(this.clock * 14 + n) % 2, left = this.px(b) < this.px(a)
       // On a stampede they kick up dust.
       if (has(s, 'run')) { ctx.fillStyle = 'rgba(226,204,164,.55)'; const d = Math.max(1, Math.round(this.life * 1.5)); ctx.fillRect(Math.round(x + (left ? 1 : -1) * wide * 0.7), Math.round(y + wide * 0.2 - step * d), d, d) }
-      const img = this.one(HOME, step, left ? 'l' : 'r')
+      const img = this.one(k < 0.5 ? a : b, step, left ? 'l' : 'r')
       ctx.drawImage(img, Math.round(x - wide / 2), Math.round(y - img.height / 2) - step * Math.max(1, Math.round(this.life)))
       return [x, y, left ? -1 : 1]
     }
     for (const m of s.moves) {
       const k = 1 - m.left / MOVE_SECONDS
-      for (let n = 0; n < 5; n++) {
-        const end = m.way[m.way.length - 1 - (n % Math.max(1, m.way.length - 1))]
-        run(m.way[0], end, Math.max(0, Math.min(1, k * 1.3 - n * 0.06)), n, (hash(n, 1) - 0.5) * wide, (hash(n, 2) - 0.5) * wide)
+      // The dogs, on their side now, are always first.
+      if (has(s, 'bells')) for (let n = 0; n < 2; n++) {
+        const a = m.way[0], b = m.way[1], f = Math.min(1, k * 1.7), img = dog(Math.round(8 * this.life), Math.floor(this.clock * 12 + n) % 2, this.px(b) < this.px(a))
+        ctx.drawImage(img, Math.round(this.px(a) + (this.px(b) - this.px(a)) * f - img.width / 2), Math.round(this.py(a) + (this.py(b) - this.py(a)) * f - img.height / 2 + (n ? 1 : -1) * wide * 0.7))
+      }
+      for (let n = 0, many = Math.max(5, Math.min(12, m.way.length - 1)); n < many; n++) {
+        run(m.way[0], m.way[1 + (n % (m.way.length - 1))], Math.max(0, Math.min(1, k * 1.3 - (n / many) * 0.3)), n, (hash(n, 1) - 0.5) * wide, (hash(n, 2) - 0.5) * wide)
       }
     }
     for (const r of s.raids) {
@@ -528,8 +558,58 @@ export class PlanetView implements View<Planet> {
       const lead = r.from[Math.floor(r.from.length / 3)], z = this.life
       if (lead !== undefined && k < 0.75) {
         if (has(s, 'rams')) { const [x, y, f] = run(lead, r.city, k / 0.75, 1), l = Math.round(13 * z), h = Math.max(1, Math.round(2.5 * z)); ctx.fillStyle = '#8c5a34'; ctx.fillRect(Math.round(x - l / 2), Math.round(y - 3 * z), l, h); ctx.fillStyle = '#9aa3b5'; ctx.fillRect(Math.round(x + (f * l) / 2 - (f < 0 ? h : 0)), Math.round(y - 3.5 * z), h, Math.round(3.5 * z)) }
-        if (has(s, 'charge')) { const [x, y] = run(lead, r.city, k / 0.8, 2, 0, wide * 0.6), u = Math.max(1, Math.round(z)); ctx.fillStyle = '#4a3528'; ctx.fillRect(Math.round(x), Math.round(y - 11 * z), u, Math.round(9 * z)); ctx.fillStyle = '#d9483b'; ctx.fillRect(Math.round(x) + u, Math.round(y - 11 * z), Math.round((5 + (Math.floor(this.clock * 6) % 2)) * z), Math.round(4 * z)) }
+        if (has(s, 'lead')) { const [x, y] = run(lead, r.city, k / 0.8, 2, 0, wide * 0.6), u = Math.max(1, Math.round(z)); ctx.fillStyle = '#4a3528'; ctx.fillRect(Math.round(x), Math.round(y - 11 * z), u, Math.round(9 * z)); ctx.fillStyle = '#d9483b'; ctx.fillRect(Math.round(x) + u, Math.round(y - 11 * z), Math.round((5 + (Math.floor(this.clock * 6) % 2)) * z), Math.round(4 * z)) }
       }
+    }
+  }
+
+  /** One for each continent, never leaving it. `way` is what is left of its walk, cell by cell. */
+  private guides = new Map<number, { x: number; y: number; at: number; way: number[]; left: boolean; rest: number }>()
+  /** The way over ground the flock already holds. An island is one step away from the closest shore. */
+  private walk(from: number, to: number) {
+    const { s } = this, back = new Map([[from, -1]]), queue = [from]
+    for (const i of queue) {
+      if (i === to) { const way: number[] = []; for (let c = i; c !== from; c = back.get(c)!) way.unshift(c); return way }
+      for (const n of [...RING[i], ...(FORDS.get(i) ?? [])]) if (!back.has(n) && CONT[n] === CONT[from] && (n === to || s.cover[n] >= 20)) { back.set(n, i); queue.push(n) }
+    }
+    return []
+  }
+  /** The bellwethers, larger than the rest. On each continent it walks to wherever the flock was sent last, or strolls about. */
+  private leaders(dt: number) {
+    const { s, ctx, guides } = this
+    if (!has(s, 'lead') || this.up) { guides.clear(); return }
+    const m = s.moves[s.moves.length - 1], w = Math.max(9, Math.round(this.wide * 1.5))
+    for (const c of s.opened) {
+      const home = s.base[c]
+      let g = guides.get(c)
+      if (!g) { if (home === undefined || !(s.cover[home] > 0)) continue; guides.set(c, g = { x: home % COLS, y: Math.floor(home / COLS), at: home, way: [], left: false, rest: 0 }) }
+      const sent = m && CONT[m.way[1]] === c ? m.way[1] : -1
+      if (sent >= 0 && g.way[g.way.length - 1] !== sent && g.at !== sent) { const way = this.walk(g.at, sent); if (way.length) g.way = way }
+      if (!g.way.length && (g.rest -= dt) < 0) {
+        g.rest = 2 + Math.random() * 4
+        let to = g.at
+        for (let k = 0; k < 5; k++) { const near = RING[to].filter((i) => CONT[i] === c && s.cover[i] >= 20); if (near.length) to = near[Math.floor(Math.random() * near.length)] }
+        g.way = this.walk(g.at, to)
+      }
+      // In a hurry when it has far to go, but always over the ground.
+      let left = dt * (sent >= 0 || g.way.length > 6 ? Math.max(9, g.way.length * 1.6) : 4), aboard = false
+      while (g.way.length && left > 0) {
+        const to = g.way[0], dx = (to % COLS) - g.x, dy = Math.floor(to / COLS) - g.y, d = Math.hypot(dx, dy)
+        // Off one edge of the map and in at the other.
+        if (Math.abs(dx) > COLS / 2) { g.x = to % COLS; g.y = Math.floor(to / COLS); g.at = to; g.way.shift(); continue }
+        aboard = !RING[g.at].includes(to) && to !== g.at
+        if (dx) g.left = dx < 0
+        const v = aboard ? Math.min(left, dt * 7) : left
+        if (d <= v) { g.x += dx; g.y += dy; g.at = to; g.way.shift(); left -= d } else { g.x += (dx / d) * v; g.y += (dy / d) * v; left = 0 }
+        if (aboard) break
+      }
+      const cx = this.cam.X(this.ox + (g.x + 0.5) * this.cw), cy = this.cam.Y(this.oy + (g.y + 0.5) * this.ch)
+      if (cx < -w || cy < -w || cx > this.W + w || cy > this.H + w) continue
+      if (aboard) { this.boat(cx, cy, g.left, Math.max(1, this.life)); continue }
+      const step = g.way.length ? Math.floor(this.clock * 10) % 2 : 0, img = belled(sheep(w, 3, step, g.left ? 'l' : 'r', false), g.left), x = Math.round(cx - w / 2), y = Math.round(cy - img.height) - step
+      ctx.fillStyle = 'rgba(28,40,48,.35)'; ctx.fillRect(x + 1, y + img.height - 1, w - 2, 2)
+      ctx.drawImage(img, x, y)
+      ctx.fillStyle = '#f7c531'; ctx.fillRect(x + (w >> 1) - 1, y - 4 - (Math.floor(this.clock * 3) % 2), 3, 2)
     }
   }
 
