@@ -22,7 +22,7 @@ export const MARKS: Mark[] = [
   { id: 'aged', name: 'Well aged', how: 'Let 12 cheeses ripen at once', art: 'cheese', when: (g) => (farm(g)?.wheels.filter((w) => w.age >= 120).length ?? 0) >= 12 },
   { id: 'odd', name: 'The odd one', how: 'Shear the black sheep', art: 'black', when: (_, l) => l.black },
   { id: 'night1', name: 'One more', how: 'Sleep through the first night', art: 'bed', when: (g) => g.day >= 2 },
-  { id: 'early', name: 'Early night', how: 'Go to bed within 10 minutes on the first day', art: 'crew2', when: (_, l) => l.early },
+  { id: 'early', name: 'Early night', how: 'Go to bed within 15 minutes on the first day', art: 'crew2', when: (_, l) => l.early },
   { id: 'deals', name: 'Regular customer', how: 'Sell to the merchant 20 times', art: 'road', when: (_, l) => l.deals >= 20 },
   { id: 'nation', name: 'National flock', how: 'Own every county', art: 'mill', when: (g) => { const s = country(g); return !!s && s.owned.filter(Boolean).length === COUNT } },
   { id: 'city', name: 'Quiet neighbourhood', how: 'Empty a city', art: 'city', when: (g) => (planet(g)?.quiet.length ?? 0) >= 1 },
